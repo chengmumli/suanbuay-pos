@@ -45,7 +45,8 @@ body{margin:0;background:#eee;color:var(--ink);font:15px/1.4 "Sarabun",system-ui
 <div id="pages"></div>
 <script src="../qrcode.js"></script>
 <script>
-const BASE = new URL('./', location.href).href;   // .../suanbuay-pos/menu/
+// ลิงก์ที่ลูกค้าสแกน: ใช้เว็บของร้าน (ไม่โชว์ชื่อบัญชี GitHub) หน้านี้ดึงเมนูจากแอป POS เดียวกัน
+const BASE = 'https://suanbuay-ulong.pages.dev/menu/';
 function qrSvg(text){const q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:0,scalable:true})}
 function cardHtml(t){
   const url = BASE + (t ? '?t=' + t : '');
