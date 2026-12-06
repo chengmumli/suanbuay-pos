@@ -23,6 +23,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 img{display:block;max-width:100%}
 [hidden]{display:none!important}
 
+.appback{position:absolute;left:10px;top:calc(env(safe-area-inset-top) + 10px);padding:6px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--line);font:500 14px var(--f-head);color:var(--green)}
 header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 10px) 0 0;border-bottom:1px solid var(--line)}
 .brand{display:flex;flex-direction:column;align-items:center;gap:2px;padding:0 16px 8px}
 .brand img{height:52px;width:auto}
@@ -85,6 +86,7 @@ section h2 small{font:400 13px var(--f-body);color:var(--muted)}
 </head>
 <body>
 <header>
+  <button class="appback" id="appback" hidden onclick="history.length>1?history.back():location.href='../'">‹ กลับไปแอป</button>
   <div class="brand">
     <img src="logo.png" alt="สวนบ๊วยคุณพ่ออุหลง">
     <div class="sub">เมนู · แตะเลือกแล้วโชว์ให้พนักงาน</div>
@@ -97,6 +99,8 @@ section h2 small{font:400 13px var(--f-body);color:var(--muted)}
 <div class="overlay" id="ov" hidden></div>
 
 <script>
+// เปิดจากแอป POS บนหน้าจอโฮม: ไม่มีปุ่มย้อนกลับ จึงแสดงปุ่ม "กลับไปแอป" (ลูกค้าที่สแกนจะไม่เห็น)
+if (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches) document.getElementById('appback').hidden = false;
 /* ---------- ตั้งค่า ----------
    ข้อมูลเมนูอยู่ใน menu.json (ส่งออกจากแอป POS: ตั้งค่า → เมนูลูกค้า)
    ขั้นต่อไป (สั่งเข้า POS): ตั้ง ORDER_URL เมื่อมีระบบซิงก์ แล้วปุ่ม "ส่งออเดอร์" จะโผล่ในหน้ารายการเอง

@@ -11,8 +11,11 @@
 :root{--green:#4F7A3A;--ink:#3B2F2A;--muted:#7A6A60;--cream:#FAF6EE;--pink:#E8A0B4}
 *{box-sizing:border-box}
 body{margin:0;background:#eee;color:var(--ink);font:15px/1.4 "Sarabun",system-ui,sans-serif}
-.tools{max-width:820px;margin:0 auto;padding:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.tools input{width:90px;padding:8px;font:inherit;border:1px solid #ccc;border-radius:8px}
+.tools{position:sticky;top:0;z-index:5;background:#eee;max-width:820px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tools .back{background:#fff;color:var(--green);border:1px solid var(--green)}
+.tools button:disabled{opacity:.6}
+.tools .status{color:var(--green);font-size:14px;width:100%}
+.tools input{width:90px;padding:8px;font:inherit;font-size:16px;border:1px solid #ccc;border-radius:8px}
 .tools button{padding:10px 18px;border:0;border-radius:10px;background:var(--green);color:#fff;font:500 15px "Prompt",sans-serif}
 .tools .note{color:var(--muted);font-size:13px;width:100%}
 .page{width:210mm;height:297mm;margin:0 auto 16px;background:#fff;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;page-break-after:always}
@@ -32,10 +35,12 @@ body{margin:0;background:#eee;color:var(--ink);font:15px/1.4 "Sarabun",system-ui
 </head>
 <body>
 <div class="tools">
+  <button id="back" class="back">‹ กลับไปแอป</button>
   <label>จำนวนโต๊ะ <input id="n" type="number" min="0" max="60" placeholder="ไม่แยก"></label>
   <button id="go">สร้างป้าย</button>
-  <button id="pr">พิมพ์</button>
-  <div class="note">เว้นว่าง = QR เดียวกันทุกใบ (4 ใบต่อ A4) · ใส่จำนวนโต๊ะ = แต่ละใบมีเลขโต๊ะ ลูกค้าสแกนแล้วหน้าเมนูจะขึ้นเลขโต๊ะให้ (ใช้ต่อได้ตอนเปิดระบบสั่งเข้า POS)</div>
+  <button id="pr">พิมพ์ / บันทึก PDF</button>
+  <div class="status" id="status" hidden></div>
+  <div class="note">เว้นว่าง = QR เดียวกันทุกใบ (4 ใบต่อ A4) · ใส่จำนวนโต๊ะ = แต่ละใบมีเลขโต๊ะ ลูกค้าสแกนแล้วหน้าเมนูจะขึ้นเลขโต๊ะให้ (ใช้ต่อได้ตอนเปิดระบบสั่งเข้า POS)<br>บน iPhone/iPad กด "พิมพ์ / บันทึก PDF" แล้วเลือก "พิมพ์" หรือ "บันทึกไปยังแอปไฟล์" ในหน้าแชร์</div>
 </div>
 <div id="pages"></div>
 <script src="../qrcode.js"></script>
@@ -57,10 +62,141 @@ function build(){
   let h = ''; for (let i = 0; i < cards.length; i += 4) h += `<div class="page">${cards.slice(i, i + 4).join('')}</div>`;
   document.getElementById('pages').innerHTML = h;
 }
-document.getElementById('go').onclick = build;
-document.getElementById('pr').onclick = () => window.print();
+// ---------- ปุ่มกลับไปแอป (แอปบนหน้าจอโฮมไม่มีปุ่มย้อนกลับ) ----------
+document.getElementById('back').onclick = () => {
+  if (history.length > 1) history.back(); else location.href = '../';
+};
+
+// ---------- ทำไฟล์ PDF สำหรับพิมพ์ ----------
+// แอปบนหน้าจอโฮมของ iPhone/iPad สั่งพิมพ์จากหน้าเว็บตรงๆ ไม่ได้
+// จึงวาดป้ายเป็นไฟล์ PDF แล้วเปิดหน้าแชร์ ให้แตะ "พิมพ์" หรือ "บันทึกไปยังแอปไฟล์"
+const DPI = 150, MM = DPI / 25.4, PW = Math.round(210 * MM), PH = Math.round(297 * MM);
+const C = {green:'#4F7A3A', muted:'#7A6A60', cream:'#FAF6EE', pink:'#E8A0B4'};
+let logoImg = null, pdfFile = null, pdfJob = null, lastCount = '';
+
+function loadLogo(){
+  if (logoImg) return Promise.resolve(logoImg);
+  return new Promise(res => { const i = new Image(); i.onload = () => { logoImg = i; res(i); }; i.onerror = () => res(null); i.src = 'logo.png'; });
+}
+function fontsReady(){
+  if (!document.fonts) return Promise.resolve();
+  return Promise.race([
+    Promise.all([document.fonts.load('500 40px "Prompt"'), document.fonts.load('400 30px "Sarabun"')]),
+    new Promise(r => setTimeout(r, 2500))]).catch(() => {});
+}
+function roundRect(ctx, x, y, w, h, r){
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawCard(ctx, x, y, w, h, t){
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = C.cream; ctx.fillRect(x, y, w, h);
+  // ดอกไม้มุมการ์ด
+  ctx.globalAlpha = .55; ctx.fillStyle = C.pink; ctx.font = `${22 * MM}px sans-serif`;
+  ctx.textBaseline = 'top'; ctx.textAlign = 'right'; ctx.fillText('✿', x + w + 3 * MM, y - 6 * MM);
+  ctx.textBaseline = 'bottom'; ctx.textAlign = 'left'; ctx.fillText('✿', x - 3 * MM, y + h + 7 * MM);
+  ctx.globalAlpha = 1;
+  // เส้นประสำหรับตัด
+  ctx.setLineDash([3 * MM, 2 * MM]); ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1); ctx.setLineDash([]);
+  const url = BASE + (t ? '?t=' + t : '');
+  const gap = 3 * MM, logoW = 62 * MM, logoH = logoImg ? logoW * logoImg.height / logoImg.width : 0;
+  const qrBox = 52 * MM, tblH = t ? 7.5 * MM : 0, pH = 4.2 * MM * 1.4 * 2, urlH = 3.2 * MM * 1.4, h1H = 9 * MM * 1.1;
+  const parts = [logoH, h1H, qrBox, tblH, pH, urlH].filter(Boolean);
+  let cy = y + (h - parts.reduce((a, b) => a + b, 0) - gap * (parts.length - 1)) / 2;
+  const cx = x + w / 2;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (logoImg){ ctx.drawImage(logoImg, cx - logoW / 2, cy, logoW, logoH); cy += logoH + gap; }
+  ctx.fillStyle = C.green; ctx.font = `500 ${9 * MM}px "Prompt", sans-serif`; ctx.fillText('สแกนดูเมนู', cx, cy + h1H / 2); cy += h1H + gap;
+  // QR
+  ctx.fillStyle = '#fff'; roundRect(ctx, cx - qrBox / 2, cy, qrBox, qrBox, 3 * MM); ctx.fill();
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const n = q.getModuleCount(), inner = qrBox - 6 * MM, cell = inner / n, qx = cx - inner / 2, qy = cy + 3 * MM;
+  ctx.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c))
+    ctx.fillRect(Math.floor(qx + c * cell), Math.floor(qy + r * cell), Math.ceil(cell) + 1, Math.ceil(cell) + 1);
+  cy += qrBox + gap;
+  if (t){
+    ctx.font = `500 ${5 * MM}px "Prompt", sans-serif`;
+    const label = 'โต๊ะ ' + t, tw = ctx.measureText(label).width + 10 * MM;
+    ctx.fillStyle = C.green; roundRect(ctx, cx - tw / 2, cy, tw, tblH, tblH / 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, cx, cy + tblH / 2); cy += tblH + gap;
+  }
+  ctx.fillStyle = C.muted; ctx.font = `${4.2 * MM}px "Sarabun", sans-serif`;
+  ctx.fillText('ดูรูปชุด ราคา แล้วกดเลือก', cx, cy + pH / 4);
+  ctx.fillText('โชว์หน้าจอให้พนักงานได้เลย', cx, cy + pH * 3 / 4); cy += pH + gap;
+  ctx.font = `${3.2 * MM}px "Sarabun", sans-serif`; ctx.fillText(BASE.replace(/^https?:\/\//, ''), cx, cy + urlH / 2);
+  ctx.restore();
+}
+function b64ToBytes(d){ const s = atob(d.split(',')[1]); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+// PDF แบบง่าย: 1 หน้า = รูป JPEG เต็มหน้า A4
+function buildPdf(jpegs){
+  const enc = new TextEncoder(), chunks = [], offs = [];
+  let len = 0; const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); len += b.length; };
+  const obj = (id, body) => { offs[id] = len; push(`${id} 0 obj\n`); body(); push('\nendobj\n'); };
+  const np = jpegs.length, W = 595.28, H = 841.89;
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Count ${np} /Kids [${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`));
+  jpegs.forEach((j, i) => {
+    const pg = 3 + i * 3, ct = pg + 1, im = pg + 2, cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(pg, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>`));
+    obj(ct, () => push(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(im, () => { push(`<< /Type /XObject /Subtype /Image /Width ${PW} /Height ${PH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.length} >>\nstream\n`); push(j); push('\nendstream'); });
+  });
+  const total = 3 + np * 3, xref = len;
+  let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+  push(x + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(chunks, {type: 'application/pdf'});
+}
+async function makePdf(n){
+  await Promise.all([loadLogo(), fontsReady()]);
+  const cards = n ? Array.from({length: n}, (_, i) => i + 1) : ['', '', '', ''];
+  const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH;
+  const ctx = cv.getContext('2d'), jpegs = [], cw = PW / 2, ch = PH / 2;
+  for (let p = 0; p < cards.length; p += 4){
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PW, PH);
+    cards.slice(p, p + 4).forEach((t, k) => drawCard(ctx, (k % 2) * cw, Math.floor(k / 2) * ch, cw, ch, t));
+    jpegs.push(b64ToBytes(cv.toDataURL('image/jpeg', .92)));
+  }
+  const name = n ? `QR-เมนู-${n}-โต๊ะ.pdf` : 'QR-เมนู.pdf';
+  return new File([buildPdf(jpegs)], name, {type: 'application/pdf'});
+}
+
+const prBtn = document.getElementById('pr'), statusEl = document.getElementById('status');
+function setStatus(t){ statusEl.textContent = t; statusEl.hidden = !t; }
+function preparePdf(n){
+  pdfFile = null; lastCount = n;
+  const job = pdfJob = makePdf(Math.max(0, Math.min(60, parseInt(n) || 0))).then(f => { if (job === pdfJob) pdfFile = f; return f; });
+  return job;
+}
+function openPdf(f){
+  // แชร์ไม่ได้ (เช่นบนคอมพิวเตอร์) → ดาวน์โหลดไฟล์แทน
+  const u = URL.createObjectURL(f), a = document.createElement('a');
+  a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+async function sharePdf(f){
+  if (navigator.canShare && navigator.canShare({files: [f]})){
+    try { await navigator.share({files: [f], title: 'QR เมนู สวนบ๊วย'}); setStatus(''); }
+    catch (e){ if (e.name === 'NotAllowedError') setStatus('ไฟล์พร้อมแล้ว แตะ "พิมพ์ / บันทึก PDF" อีกครั้ง'); else setStatus(''); }
+  } else { openPdf(f); setStatus(''); }
+}
+const isApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+prBtn.onclick = async () => {
+  // คอมพิวเตอร์ หรือเปิดใน Safari ปกติ: ใช้หน้าพิมพ์ของเบราว์เซอร์ได้เลย
+  if (!isApp && !isAppleTouch){ window.print(); return; }
+  if (pdfFile){ sharePdf(pdfFile); return; }   // เรียกทันทีตอนแตะ ไม่ให้ iPhone บล็อก
+  prBtn.disabled = true; setStatus('กำลังเตรียมไฟล์สำหรับพิมพ์...');
+  try { const f = await (pdfJob || preparePdf(document.getElementById('n').value)); prBtn.disabled = false; await sharePdf(f); }
+  catch (e){ prBtn.disabled = false; setStatus('ทำไฟล์ไม่สำเร็จ ลองกดสร้างป้ายแล้วพิมพ์ใหม่'); }
+};
+
+document.getElementById('go').onclick = () => { build(); preparePdf(document.getElementById('n').value); };
 document.getElementById('n').value = new URLSearchParams(location.search).get('n') || '';
-build();
+build(); preparePdf(document.getElementById('n').value);
 </script>
 </body>
 </html>
