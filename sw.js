@@ -1,6 +1,6 @@
 // แคชไฟล์แอปไว้ในเครื่อง ให้เปิดได้แม้ไม่มีเน็ต
 // เปลี่ยนเลขเวอร์ชันทุกครั้งที่อัปเดตไฟล์
-const CACHE = 'suanbuay-pos-v16';
+const CACHE = 'suanbuay-pos-v17';
 const ASSETS = ['./', 'index.html', 'qrcode.js', 'sync.js', 'sync-config.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   // รูปชุดเช่า
@@ -10,7 +10,7 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('suanbuay-pos-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -22,6 +22,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   // หน้าเมนูลูกค้า (menu/) ไม่ใช่ตัวแอป POS: ให้โหลดจากเน็ตตามปกติ
   if (url.origin === location.origin && url.pathname.includes('/menu/')) return;
+  // แอปคิดต้นทุน (cost/) เป็นอีกแอป มีตัวแคชของตัวเอง ห้าม POS แคชทับ
+  if (url.origin === location.origin && url.pathname.includes('/cost/')) return;
   // ระบบออนไลน์ (Supabase): ต้องได้ข้อมูลสดจากเน็ตเสมอ ห้ามใช้ของในแคช
   if (url.hostname.endsWith('.supabase.co') || url.pathname.includes('/rest/v1/') || url.pathname.includes('/auth/v1/')) return;
   // ค่าตั้งระบบออนไลน์: โหลดใหม่ก่อน (รอไม่เกิน 3 วินาที) ไม่มีเน็ตใช้ของในเครื่อง

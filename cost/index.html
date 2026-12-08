@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#FFFDF8">
+<script>
+/* โหมดหน้าจอ: light / dark / auto (ตามเครื่อง) เก็บแยกต่อเครื่อง */
+const THEME_KEY='suanbuay-theme';
+function themePref(){try{const v=localStorage.getItem(THEME_KEY);return v==='light'||v==='dark'?v:'auto'}catch(e){return 'auto'}}
+function applyTheme(){const v=themePref(),r=document.documentElement;
+  if(v==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',v);
+  const dark=v==='dark'||(v==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=dark?'#26201C':'#FFFDF8'}
+applyTheme();
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)}catch(e){}
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ต้นทุนสวนบ๊วย">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<title>คิดต้นทุน สวนบ๊วยคุณพ่ออุหลง</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600&family=Prompt:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font-size:14px}
+img{max-width:100%}
+[hidden]{display:none!important}
+@media print{
+  .app,.toast,.alert{display:none!important}
+  .overlay{position:static;background:none;display:block}
+  .sheet{max-width:none;max-height:none;overflow:visible;padding:0;border-radius:0}
+  .sheet .hd,.sheet .stack>:not(.rcpt){display:none!important}
+  .rcpt{background:none;padding:0;display:block}
+  .rcpt img{width:58mm;max-width:none;box-shadow:none}
+  @page{margin:4mm}
+}
+/* Layout: one-screen app. Header, scrolling view, fixed tab bar. Sell view = product grid + cart column (iPad) or cart bar + sheet (iPhone). */
+:root{
+  /* สีแบรนด์สวนบ๊วยคุณพ่ออุหลง: เขียวใบบ๊วย ชมพูดอกบ๊วย ครีม น้ำตาลเข้ม */
+  --bg:#FAF6EE; --surface:#FFFDF8; --sunk:#F1EADF; --ink:#3B2F2A; --muted:#7A6A60; --line:#E6DDCF;
+  --plum:#4F7A3A; --on-plum:#FFFFFF; --plum-soft:#E8F0E0;
+  --pink:#E8A0B4; --pink-soft:#FBE7EE; --pink-ink:#9C3F62;
+  --c-prod:#4F7A3A; --c-gift:#B07A2A; --c-drink:#3D7E86; --c-rent:#D27894; --c-5:#7B63A6; --c-6:#A0522D; --c-7:#4A6FA5;
+  --ok:#4F7A3A; --warn:#B4561B; --on-warn:#FFFFFF; --logo-bg:transparent;
+  --f-body:"Sarabun",system-ui,-apple-system,"Sukhumvit Set",sans-serif;
+  --f-disp:"Prompt","Sarabun",system-ui,sans-serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1C1815; --surface:#26201C; --sunk:#302924; --ink:#F3ECE2; --muted:#B3A598; --line:#3B332D;
+  --plum:#8FBC74; --on-plum:#18220F; --plum-soft:#2D3A25;
+  --pink:#E8A0B4; --pink-soft:#3E2932; --pink-ink:#F2B9CA;
+  --c-prod:#8FBC74; --c-gift:#E0AE62; --c-drink:#7EC0C6; --c-rent:#EBA3BA; --c-5:#B9A4E0; --c-6:#E39A72; --c-7:#93B4E6;
+  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1C1815; --surface:#26201C; --sunk:#302924; --ink:#F3ECE2; --muted:#B3A598; --line:#3B332D;
+  --plum:#8FBC74; --on-plum:#18220F; --plum-soft:#2D3A25;
+  --pink:#E8A0B4; --pink-soft:#3E2932; --pink-ink:#F2B9CA;
+  --c-prod:#8FBC74; --c-gift:#E0AE62; --c-drink:#7EC0C6; --c-rent:#EBA3BA; --c-5:#B9A4E0; --c-6:#E39A72; --c-7:#93B4E6;
+  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+html,body,button,.prod,.tabs,.pad{touch-action:manipulation}
+button{-webkit-user-select:none;user-select:none}
+:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto;padding-top:env(safe-area-inset-top,0px)}
+html,body{overflow:hidden;overscroll-behavior:none}
+.top,.tabs{touch-action:none}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-block:12px 10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));border-bottom:1px solid var(--line);background:var(--surface)}
+.top h1{font-family:var(--f-disp);font-weight:500;font-size:19px;margin:0;letter-spacing:.01em;line-height:1.2;display:flex;align-items:center;gap:8px;color:var(--plum)}
+.top h1 svg{width:28px;height:28px;flex:none}
+.top h1 #mark img{width:36px;height:36px;object-fit:contain;border-radius:6px}
+.top h1 #mark img.wordmark{width:auto;height:56px;max-width:min(66vw,320px);background:var(--logo-bg);border-radius:8px;padding:2px 6px}
+.fontpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.fontpick button{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0}
+.fontpick button span{font-size:23px;color:var(--plum);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fontpick button small{font-size:12px;color:var(--muted)}
+.fontpick button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft)}
+.logoprev{width:72px;height:72px;border-radius:12px;background:var(--sunk);display:grid;place-items:center;overflow:hidden;flex:none}
+.imgpick .logoprev img{width:100%;height:100%;object-fit:contain;border-radius:0}
+.top h1 small{display:block;font-family:var(--f-body);font-size:12px;font-weight:400;color:var(--muted)}
+.top .date{color:var(--muted);font-size:13px}
+.pill{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--pink-soft);color:var(--pink-ink);font-weight:500}
+.prod{min-width:0;contain:inline-size}
+.rcpt{background:var(--sunk);border-radius:12px;padding:12px;display:flex;justify-content:center}
+.rcpt img{width:100%;max-width:300px;box-shadow:0 2px 10px rgb(0 0 0 / .15);-webkit-touch-callout:default}
+button.tx{border:0;border-bottom:1px solid var(--line);background:none;width:100%;text-align:left;color:inherit}
+.prod .ph{display:block;width:calc(100% + 24px);max-width:none;margin:-12px -12px 4px;aspect-ratio:4/3;object-fit:cover}
+.editbtn{border:0;background:none;text-align:left;padding:0;min-width:0}
+.th{width:40px;height:40px;border-radius:8px;background:color-mix(in srgb,var(--c) 20%,var(--surface));overflow:hidden;display:block}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.imgpick{display:flex;gap:12px;align-items:center}
+.imgpick img,.noimg{width:110px;height:110px;border-radius:12px;object-fit:cover;flex:none}
+.noimg{background:var(--sunk);display:grid;place-items:center;color:var(--muted);font-size:13px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+label.btn,a.btn{text-decoration:none;color:inherit;display:block;text-align:center}
+.catrow{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center}
+.catrow .dot{width:10px;height:10px;border-radius:50%}
+.catrow2{row-gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.catmeta{grid-column:2/4;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chiptog{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:4px 10px;font-size:13px;color:var(--ink)}
+.chiptog[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum);font-weight:600}
+.chiptog:disabled{opacity:.6}
+.catrow input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;font-size:16px;color:var(--ink);width:100%}
+.btn.sm{padding:8px 12px;font-weight:500}
+.alert{position:fixed;z-index:25;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 74px);max-width:520px;margin:0 auto;background:var(--warn);color:var(--on-warn);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgb(0 0 0 / .25)}
+.alert .msg{flex:1;min-width:0;font-size:14px;line-height:1.35}
+.alert .msg b{display:block;font-size:15px}
+.alert button{border:0;border-radius:9px;padding:8px 10px;font-weight:600;background:rgb(255 255 255 / .9);color:#5a2a0a;flex:none}
+.cd{font-weight:600;font-variant-numeric:tabular-nums;color:var(--plum)}
+.cd.over{color:var(--warn)}
+.hours{display:flex;gap:6px;flex-wrap:wrap}
+.hours button{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:8px 12px;font-size:14px}
+.hours button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum);font-weight:600}
+.lock{max-width:340px;margin:24px auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px}
+.lock h2{font-family:var(--f-disp);font-weight:500;font-size:20px;margin:0}
+.pindots{display:flex;gap:14px}
+.pindots span{width:16px;height:16px;border-radius:50%;border:2px solid var(--plum)}
+.pindots span.on{background:var(--plum)}
+.pindots.bad{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@media (prefers-reduced-motion:reduce){.pindots.bad{animation:none}}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px}
+.pad button{width:72px;height:72px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:26px;font-family:var(--f-disp)}
+.pad button:active{background:var(--plum-soft)}
+.linkbtn{border:0;background:none;color:var(--plum);text-decoration:underline;padding:6px}
+.daynav{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.daynav input{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 10px;font-size:16px;color:var(--ink);min-width:0;flex:1;max-width:200px}
+.bkstrip{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--plum-soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.bkstrip .msg{flex:1;min-width:180px;font-size:13px;color:var(--muted);line-height:1.4}
+.bkstrip .msg b{display:block;color:var(--ink);font-size:14px}
+.bkstrip .btns{display:flex;gap:6px}
+.panelhd{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prod .code{font-size:11px;letter-spacing:.06em;color:var(--pink-ink);font-weight:600}
+.top .sp{flex:1}
+main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.view{padding-block:14px 24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.tabs button{border:0;background:none;padding:10px 2px 9px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.tabs button svg{width:22px;height:22px}
+.tabs button[aria-current="page"]{color:var(--plum);font-weight:600}
+.tabs .badge{position:absolute;top:5px;left:calc(50% + 6px);background:var(--plum);color:var(--on-plum);font-size:11px;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 5px}
+
+/* Sell */
+.sell{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.sell>div{min-width:0}
+@media (min-width:760px){.sell{grid-template-columns:minmax(0,1fr) 330px;align-items:start}.cartbar{display:none!important}}
+@media (max-width:759px){.cart-col{display:none}}
+.search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:0 12px;margin-bottom:10px}
+.search svg{width:18px;height:18px;color:var(--muted);flex:none}
+.search input{border:0;background:transparent;outline:0;padding:11px 0;font-size:16px;color:var(--ink);width:100%;min-width:0}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;font-size:14px;display:flex;align-items:center;gap:7px}
+.chip .dot{width:9px;height:9px;border-radius:50%}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+.prod{text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:12px 12px 10px;display:flex;flex-direction:column;gap:4px;min-height:112px;position:relative;overflow:hidden;transition:transform .08s}
+.prod:active{transform:scale(.97)}
+.prod::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--cat)}
+.prod .nm{font-weight:500;line-height:1.3}
+.prod .pr{font-family:var(--f-disp);font-size:19px;margin-top:auto}
+.prod .pr small{font-family:var(--f-body);font-size:12px;color:var(--muted)}
+.prod .st{font-size:12px;color:var(--muted)}
+.prod .st.low{color:var(--warn);font-weight:500}
+.prod[disabled]{opacity:.45;cursor:not-allowed}
+.prod .inCart{position:absolute;top:8px;right:8px;background:var(--plum);color:var(--on-plum);border-radius:99px;font-size:12px;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+
+.cart-col{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;position:sticky;top:0}
+.cart h2,.panel h2{font-family:var(--f-disp);font-weight:500;font-size:17px;margin:0 0 8px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.line .nm{font-size:14px;line-height:1.3}
+.line .sub{font-size:12px;color:var(--muted)}
+.step{display:flex;align-items:center;border:1px solid var(--line);border-radius:99px}
+.step button{border:0;background:none;width:30px;height:30px;font-size:17px;line-height:1}
+.step span{min-width:22px;text-align:center}
+.total{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0 10px}
+.total b{font-family:var(--f-disp);font-weight:500;font-size:26px}
+.btn{border:0;border-radius:10px;padding:12px 16px;font-weight:600;background:var(--sunk)}
+.btn.primary{background:var(--plum);color:var(--on-plum)}
+.btn.block{width:100%}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:none;border:1px solid var(--line)}
+.empty{color:var(--muted);font-size:14px;padding:18px 0;text-align:center}
+.cartbar{position:sticky;bottom:10px;margin-top:14px;width:100%;display:flex;align-items:center;gap:12px;border:0;border-radius:14px;background:var(--plum);color:var(--on-plum);padding:13px 16px;box-shadow:0 6px 20px rgb(0 0 0 / .18)}
+.cartbar .ct{font-size:14px}
+.cartbar b{margin-left:auto;font-family:var(--f-disp);font-weight:500;font-size:19px}
+
+/* Sheet */
+.overlay{position:fixed;inset:0;background:rgb(10 14 11 / .45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+@media (min-width:760px){.overlay{align-items:center}}
+.sheet{overscroll-behavior:contain;background:var(--surface);width:100%;max-width:460px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(18px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px))}
+@media (min-width:760px){.sheet{border-radius:18px}}
+.sheet h3{font-family:var(--f-disp);font-weight:500;font-size:19px;margin:0 0 4px}
+.sheet .hd{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.sheet .hd .x{margin-left:auto;border:0;background:var(--sunk);width:32px;height:32px;border-radius:50%;font-size:18px;line-height:1;flex:none}
+.stack{display:flex;flex-direction:column;gap:12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg3{grid-template-columns:1fr 1fr 1fr}
+.seg button{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:12px;font-weight:500}
+.seg button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 12px;font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.kv.big b{font-family:var(--f-disp);font-weight:500;font-size:24px}
+.kv .m{color:var(--muted)}
+.qr{background:#fff;border-radius:12px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid var(--line)}
+.qr .head{background:#113566;color:#fff;font-weight:600;letter-spacing:.04em;font-size:13px;padding:4px 14px;border-radius:6px}
+.qr svg{width:210px;height:210px;max-width:100%}
+.qr .amt{color:#113566;font-family:var(--f-disp);font-size:22px}
+.qr .to{color:#4a5560;font-size:12px}
+.note{font-size:12px;color:var(--muted)}
+.warnbox{font-size:13px;background:var(--plum-soft);color:var(--ink);border-radius:10px;padding:10px 12px}
+
+/* Panels */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px}
+.cols{display:grid;gap:14px}
+@media (min-width:760px){.cols{grid-template-columns:1fr 1fr}}
+.rent{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}
+.rent:last-child{border-bottom:0}
+.rent .who{font-weight:500}
+.rent .meta{font-size:13px;color:var(--muted);grid-column:1}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;font-weight:500}
+.tag.out{background:var(--plum-soft);color:var(--plum)}
+.tag.back{background:var(--sunk);color:var(--muted)}
+.tag.late{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.stockrow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.stockrow:last-child{border-bottom:0}
+.stockrow .dot{width:9px;height:9px;border-radius:50%}
+.stockrow .sub{font-size:12px;color:var(--muted)}
+.stockgroup h3{font-size:13px;letter-spacing:.06em;color:var(--muted);margin:14px 0 2px;font-weight:600}
+.hero-num{font-family:var(--f-disp);font-weight:500;font-size:38px;line-height:1.1}
+.bar{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.bar .track{height:10px;background:var(--sunk);border-radius:5px;overflow:hidden}
+.bar .fill{height:100%;border-radius:5px}
+.tx{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.tx:last-child{border-bottom:0}
+.tx .t{color:var(--muted)}
+.tx .d{color:var(--muted);font-size:12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){.prod{transition:none}}
+.costlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:10px}
+.costcard{display:flex;flex-direction:column;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px;color:var(--ink);font:inherit}
+.cc-hd b{font-size:16px}
+.cc-row{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--muted)}.cc-row b{color:var(--ink)}
+.cc-row .pos b{color:var(--plum)}.cc-row .neg,.cc-row .neg b{color:var(--warn)}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.chip{display:flex;flex-direction:column;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 2px;font-size:11px;color:var(--muted)}
+.chip b{font-size:13px;color:var(--ink)}.chip.neg{border-color:var(--warn)}.chip.neg b{color:var(--warn)}
+.cc-warn{font-size:12px;color:var(--warn)}
+.parts{display:flex;flex-direction:column;gap:8px}
+.part{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.part input{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px;font-size:16px;color:var(--ink);width:100%;min-width:0}
+.pnums{display:grid;grid-template-columns:1fr auto 1fr auto auto;gap:6px;align-items:end}
+.pnums label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted);min-width:0}
+.pnums>span{padding-bottom:10px;color:var(--muted)}.pnums>b{padding-bottom:10px;min-width:58px;text-align:right}
+.pdel{border:0;background:none;color:var(--muted);font-size:22px;padding:0 4px 6px}
+.costsum{background:var(--plum-soft);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+#cprofits{display:flex;flex-direction:column;gap:4px}
+label.f select,label.f textarea{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%;font-family:inherit}
+.sugg{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg)}
+.sugg .big{font-family:var(--f-disp);font-weight:500;font-size:22px;color:var(--plum);white-space:nowrap}
+#q{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%;margin:6px 0}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1><span id="mark" style="display:flex"><svg viewBox="0 0 32 32" aria-hidden="true"><g fill="var(--pink)"><circle cx="16" cy="8.5" r="6"/><circle cx="23.1" cy="13.7" r="6"/><circle cx="20.4" cy="22.1" r="6"/><circle cx="11.6" cy="22.1" r="6"/><circle cx="8.9" cy="13.7" r="6"/></g><circle cx="16" cy="16" r="3.2" fill="var(--plum)"/></svg></span><span>คิดต้นทุน<small>สวนบ๊วยคุณพ่ออุหลง</small></span></h1>
+    <span class="sp"></span>
+    <span class="date num" id="today"></span>
+  </header>
+  <main id="main"></main>
+  <nav class="tabs" id="tabs"></nav>
+</div>
+<div id="layer"></div>
+<script>
+/* แอปคิดต้นทุน สวนบ๊วยคุณพ่ออุหลง: ข้อมูลเก็บในเครื่องนี้เท่านั้น */
+const KEY='suanbuay-cost-v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const baht=n=>'฿'+Number(n).toLocaleString('th-TH',{maximumFractionDigits:2});
+const dt=t=>new Date(t).toLocaleString('th-TH',{day:'numeric',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'});
+const dayKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const uid=()=>Math.random().toString(36).slice(2,9);
+function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return {costs:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('บันทึกไม่ได้ พื้นที่ในเครื่องเต็ม');return false}}
+let S=load(); S.costs=S.costs||[];
+let view='list', q='';
+let toastT;function toast(m){clearTimeout(toastT);let el=$('.toast');if(!el){el=document.createElement('div');el.className='toast';el.setAttribute('role','status');document.body.appendChild(el)}el.textContent=m;toastT=setTimeout(()=>el.remove(),2400)}
+function openSheet(html){$('#layer').innerHTML=`<div class="overlay" data-close><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`}
+function closeSheet(){$('#layer').innerHTML=''}
+function head(title,sub){return `<div class="hd"><div><h3>${title}</h3>${sub?`<div class="note">${sub}</div>`:''}</div><button class="x" data-close aria-label="ปิด">×</button></div>`}
+
+/* ---------- คำนวณ ---------- */
+const CH=[['shop','หน้าร้าน',0,0],['tiktok','TikTok',32,1.07],['shopee','Shopee',21,1.07],['lazada','Lazada',23,0],['fb','Facebook',3,0]];
+const fees=()=>{const f=S.fees||{};return CH.map(([k,n,p,x])=>({k,n,pct:f[k]?.pct??p,fix:f[k]?.fix??x}))};
+const num=v=>{const n=Number(String(v??'').replace(/,/g,''));return isFinite(n)?n:0};
+const r2=n=>Math.round(n*100)/100;
+const partAmt=p=>num(p.buy)/(num(p.per)||1);
+const unitCost=c=>r2((c.parts||[]).reduce((a,p)=>a+partAmt(p),0)+num(c.ship));
+const chProfit=(c,ch,price=num(c.price))=>r2(price-unitCost(c)-price*ch.pct/100-(ch.fix||0));
+const sgn=n=>n<0?'−'+baht(-n):baht(n);
+// ราคาที่ควรตั้ง ให้เหลือกำไรตามเป้า
+function suggest(cost,ch,goal,mode){const k=1-ch.pct/100-(mode==='pct'?goal/100:0);if(k<=0)return null;return Math.ceil((cost+(ch.fix||0)+(mode==='pct'?0:goal))/k)}
+
+/* ---------- หน้า: รายการต้นทุน ---------- */
+function renderList(){
+  const fs=fees(), list=S.costs.filter(c=>!q||c.name.toLowerCase().includes(q.toLowerCase()));
+  const cards=list.map(c=>{const cost=unitCost(c),price=num(c.price),shop=chProfit(c,fs[0]),pct=price?Math.round(shop/price*100):0;
+    return `<button class="costcard" data-cedit="${c.id}">
+      <div class="cc-hd"><b>${esc(c.name)}</b></div>
+      <div class="cc-row num"><span>ต้นทุน <b>${baht(cost)}</b></span><span>ขาย <b>${baht(price)}</b></span><span class="${shop<0?'neg':'pos'}">กำไร <b>${sgn(shop)}</b>${price?` (${pct}%)`:''}</span></div>
+      <div class="chips">${fs.slice(1).map(ch=>{const v=chProfit(c,ch);return `<span class="chip ${v<0?'neg':''}"><span>${ch.n}</span><b class="num">${sgn(v)}</b></span>`}).join('')}</div>
+      ${fs.slice(1).some(ch=>chProfit(c,ch)<0)?`<div class="cc-warn">ขายบางช่องทางแล้วขาดทุน ดูราคาที่ควรตั้งในแท็บ "ตั้งราคา"</div>`:''}
+    </button>`}).join('');
+  return `<div class="panel"><div class="panelhd"><h2 style="margin:0">ต้นทุนต่อชิ้น</h2><button class="btn primary" data-ca="new">+ เพิ่มสินค้า</button></div>
+    <p class="note">กำไรที่เหลือจริงต่อ 1 ชิ้น หลังหักค่าธรรมเนียมแต่ละช่องทาง แตะการ์ดเพื่อแก้ไข</p>
+    ${S.costs.length>4?`<label class="search"><input id="q" type="search" placeholder="ค้นหาสินค้า" value="${esc(q)}" autocomplete="off"></label>`:''}
+    ${S.costs.length?`<div class="costlist">${cards||'<div class="empty">ไม่พบสินค้า</div>'}</div>`:`<div class="empty">ยังไม่มีสินค้า กด "+ เพิ่มสินค้า" หรือไปที่ ตั้งค่า > นำเข้าจาก Lark</div>`}</div>`;
+}
+/* ---------- หน้า: ตั้งราคา ---------- */
+let calc={id:'',cost:'',goal:30,mode:'baht'};
+function calcRows(){
+  const c=S.costs.find(x=>x.id===calc.id), cost=c?unitCost(c):num(calc.cost), goal=num(calc.goal);
+  if(!cost)return `<div class="empty">เลือกสินค้า หรือใส่ต้นทุนก่อน</div>`;
+  return `<div class="kv"><span class="m">ต้นทุน/ชิ้น</span><b class="num">${baht(cost)}</b></div>`+fees().map(ch=>{const p=suggest(cost,ch,goal,calc.mode);
+    const cur=c&&num(c.price)?chProfit(c,ch):null;
+    return `<div class="sugg"><div><b>${ch.n}</b><div class="note">${ch.pct?`หัก ${ch.pct}%${ch.fix?` + ${ch.fix} บาท`:''}`:'ไม่มีค่าธรรมเนียม'}${cur!=null?` · ราคาตอนนี้ได้ ${sgn(cur)}`:''}</div></div><b class="num big">${p==null?'ตั้งเป้าสูงไป':baht(p)}</b></div>`}).join('');
+}
+function renderCalc(){
+  return `<div class="panel stack"><h2 style="margin:0">ควรตั้งราคาเท่าไหร่</h2>
+    <p class="note" style="margin:0">บอกกำไรที่อยากได้ต่อชิ้น แอปจะบอกราคาขายของแต่ละช่องทาง (ปัดขึ้นเป็นบาทเต็ม)</p>
+    <label class="f">สินค้า<select id="kid"><option value="">ใส่ต้นทุนเอง</option>${S.costs.map(c=>`<option value="${c.id}" ${calc.id===c.id?'selected':''}>${esc(c.name)} (${baht(unitCost(c))})</option>`).join('')}</select></label>
+    ${calc.id?'':`<label class="f">ต้นทุน/ชิ้น (บาท)<input id="kcost" inputmode="decimal" value="${esc(calc.cost)}"></label>`}
+    <div class="seg"><button data-kmode="baht" aria-pressed="${calc.mode==='baht'}">กำไรเป็นบาท</button><button data-kmode="pct" aria-pressed="${calc.mode==='pct'}">กำไรเป็น %</button></div>
+    <label class="f">อยากได้กำไร/ชิ้น (${calc.mode==='pct'?'%':'บาท'})<input id="kgoal" inputmode="decimal" value="${esc(calc.goal)}"></label>
+    <div id="krows" class="stack" style="gap:8px">${calcRows()}</div></div>`;
+}
+/* ---------- หน้า: ตั้งค่า ---------- */
+function renderSet(){
+  const th=themePref();
+  return `<div class="panel stack"><h2 style="margin:0">ข้อมูลจาก Lark</h2>
+    <p class="note" style="margin:0">${S.costLark?`นำเข้าล่าสุด ${dt(S.costLark)}`:'ยังไม่เคยนำเข้า'} · เลือกไฟล์ต้นทุนที่ได้จาก Claude (ชื่อขึ้นต้นว่า ต้นทุน-Lark) รายการเดิมจะอัปเดตตาม Lark</p>
+    <label class="btn primary" for="costfile">นำเข้าจาก Lark (เลือกไฟล์)</label><input id="costfile" class="vh" type="file" accept=".json,application/json"></div>
+  <div class="panel stack"><h2 style="margin:0">ค่าธรรมเนียมช่องทางขาย</h2>
+    ${fees().slice(1).map(ch=>`<div class="kv"><span>${ch.n}</span><span class="num">${ch.pct}%${ch.fix?` + ${ch.fix} บาท/ออเดอร์`:''}</span></div>`).join('')}
+    <button class="btn ghost" data-ca="fees">แก้ค่าธรรมเนียม</button></div>
+  <div class="panel stack"><h2 style="margin:0">หน้าจอ</h2>
+    <div class="seg seg3">${[['light','สว่าง'],['dark','มืด'],['auto','ตามเครื่อง']].map(([v,l])=>`<button data-theme-set="${v}" aria-pressed="${th===v}">${l}</button>`).join('')}</div></div>
+  <div class="panel stack"><h2 style="margin:0">สำรองข้อมูล</h2>
+    <p class="note" style="margin:0">สำรองล่าสุด: ${S.lastBackup?dt(S.lastBackup):'ยังไม่เคย'} · ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ถ้าลบไอคอนแอป ข้อมูลจะหาย</p>
+    <button class="btn primary" data-ca="backup">สำรองข้อมูล (บันทึกไฟล์)</button>
+    <button class="btn ghost" data-ca="csv">ส่งออกเป็นไฟล์ Excel (CSV)</button>
+    <label class="btn ghost" for="restorefile">นำข้อมูลกลับจากไฟล์สำรอง</label><input id="restorefile" class="vh" type="file" accept=".json,application/json"></div>`;
+}
+/* ---------- แผ่นแก้ไข ---------- */
+let costForm=null, costDelArmed=false, pendingCost=null, pendingRestore=null;
+function profitRows(c){return fees().map(ch=>{const v=chProfit(c,ch);return `<div class="kv"><span class="m">กำไร ${ch.n}${ch.pct?` (หัก ${ch.pct}%${ch.fix?` + ${ch.fix} บาท`:''})`:''}</span><b class="num" ${v<0?'style="color:var(--warn)"':''}>${sgn(v)}</b></div>`}).join('')}
+function costSheet(){
+  const f=costForm, isNew=!f.id;
+  openSheet(head(isNew?'เพิ่มสินค้า':'แก้ไขต้นทุน',f.lark?'มาจาก Lark นำเข้าใหม่จะอัปเดตทับ':'')+`<div class="stack">
+    <label class="f">ชื่อสินค้า<input id="cname" value="${esc(f.name)}" autocomplete="off"></label>
+    <div class="note">ส่วนประกอบต้นทุน (ต่อ 1 ชิ้น) ซื้อมาเป็นแพ็กให้ใส่ราคาทั้งแพ็ก แล้วใส่ว่าได้กี่ชิ้น แอปหารให้</div>
+    <div class="parts">${f.parts.map((p,i)=>`<div class="part">
+      <input data-pf="name" data-pi="${i}" value="${esc(p.name)}" placeholder="เช่น บ๊วย, กระปุก, สติกเกอร์" autocomplete="off" aria-label="ชื่อส่วนประกอบ">
+      <div class="pnums"><label>ราคา<input data-pf="buy" data-pi="${i}" inputmode="decimal" value="${esc(p.buy)}"></label><span>÷</span><label>ได้กี่ชิ้น<input data-pf="per" data-pi="${i}" inputmode="decimal" value="${esc(p.per)}"></label><b class="num" data-pamt="${i}">${baht(r2(partAmt(p)))}</b><button class="pdel" data-cpdel="${i}" aria-label="ลบส่วนนี้">×</button></div></div>`).join('')}</div>
+    <button class="btn ghost" data-ca="addpart">+ เพิ่มส่วนประกอบ</button>
+    <div class="row2"><label class="f">ค่าส่งที่ร้านจ่าย/ชิ้น<input id="cship" inputmode="decimal" value="${esc(f.ship)}"></label><label class="f">ราคาขาย (บาท)<input id="cprice" inputmode="decimal" value="${esc(f.price)}"></label></div>
+    <div class="costsum"><div class="kv big"><span>ต้นทุน/ชิ้น</span><b class="num" id="ctotal">${baht(unitCost(f))}</b></div><div id="cprofits">${profitRows(f)}</div></div>
+    <label class="f">หมายเหตุ<textarea id="cnote" rows="3">${esc(f.note)}</textarea></label>
+    <button class="btn primary block" data-ca="save">บันทึก</button>
+    ${isNew?'':`<button class="btn ghost block" data-ca="dup">ทำสำเนา (สินค้าคล้ายกัน)</button><button class="btn ghost block" data-ca="del">${costDelArmed?'แตะอีกครั้งเพื่อลบ':'ลบสินค้านี้'}</button>`}</div>`);
+}
+function keepCost(){const f=costForm;if(!f)return;
+  const g=id=>document.getElementById(id);if(g('cname'))f.name=g('cname').value;if(g('cprice'))f.price=g('cprice').value;if(g('cship'))f.ship=g('cship').value;if(g('cnote'))f.note=g('cnote').value;
+  document.querySelectorAll('[data-pf]').forEach(el=>{const p=f.parts[el.dataset.pi];if(p)p[el.dataset.pf]=el.value})}
+function feeSheet(){openSheet(head('ค่าธรรมเนียมช่องทางขาย','คิดจากราคาขาย + ค่าคงที่ต่อออเดอร์')+`<div class="stack">${fees().slice(1).map(ch=>`<div class="row2"><label class="f">${ch.n} (%)<input data-fee="${ch.k}" data-fk="pct" inputmode="decimal" value="${ch.pct}"></label><label class="f">+ บาท/ออเดอร์<input data-fee="${ch.k}" data-fk="fix" inputmode="decimal" value="${ch.fix}"></label></div>`).join('')}
+  <button class="btn primary block" data-ca="savefees">บันทึก</button></div>`)}
+function costImportSheet(){const d=pendingCost;
+  const upd=d.items.filter(i=>S.costs.some(c=>(i.lark&&c.lark===i.lark)||c.name===i.name)).length;
+  openSheet(head('นำเข้าต้นทุนจาก Lark',`ไฟล์วันที่ ${d.exported?dt(d.exported):'-'}`)+`<div class="stack">
+    ${d.items.map(i=>`<div class="kv"><span>${esc(i.name)}</span><span class="num">${baht(unitCost(i))}</span></div>`).join('')}
+    <div class="warnbox">เพิ่มใหม่ ${d.items.length-upd} · อัปเดต ${upd} รายการ</div>
+    <button class="btn primary block" data-ca="doimport">ยืนยันนำเข้า</button></div>`)}
+async function shareOrDownload(file){
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return true}}catch(e){if(e&&e.name==='AbortError')return false}
+  try{const u=URL.createObjectURL(file);const a=document.createElement('a');a.href=u;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return true}catch(e){toast('บันทึกไฟล์ไม่ได้ในหน้านี้');return false}
+}
+const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+
+/* ---------- แท็บ ---------- */
+const ICON={
+  list:'<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14.8 8.6c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.9-2.8 2.1 0 2.9 5.8 1.6 5.8 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.5-.6-3-1.6M12 5.5v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  calc:'<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15h.01M8.5 18h.01M12 18h.01M15.5 18h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  set:'<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+};
+function render(){
+  $('#main').innerHTML=`<div class="view">${{list:renderList,calc:renderCalc,set:renderSet}[view]()}</div>`;
+  $('#tabs').innerHTML=[['list','ต้นทุน'],['calc','ตั้งราคา'],['set','ตั้งค่า']].map(([k,n])=>`<button data-tab="${k}" ${view===k?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('');
+  $('#today').textContent=new Date().toLocaleDateString('th-TH',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+}
+
+/* ---------- เหตุการณ์ ---------- */
+document.addEventListener('click',e=>{const t=e.target;
+  if(t.matches('[data-close]')&&(t.classList.contains('overlay')||t.classList.contains('x'))){closeSheet();return}
+  const b=t.closest('button');if(!b)return;const d=b.dataset;
+  if(d.tab){view=d.tab;render();$('#main').scrollTop=0;return}
+  if(d.themeSet){try{if(d.themeSet==='auto')localStorage.removeItem(THEME_KEY);else localStorage.setItem(THEME_KEY,d.themeSet)}catch(e){}applyTheme();render();return}
+  if(d.kmode){calc.mode=d.kmode;calc.goal=d.kmode==='pct'?30:30;render();return}
+  if(d.cedit){costForm=JSON.parse(JSON.stringify(S.costs.find(x=>x.id===d.cedit)));if(!costForm.parts.length)costForm.parts=[{name:'',buy:'',per:1}];costDelArmed=false;costSheet();return}
+  if(d.cpdel!=null){keepCost();costForm.parts.splice(Number(d.cpdel),1);if(!costForm.parts.length)costForm.parts=[{name:'',buy:'',per:1}];costSheet();return}
+  switch(d.ca){
+    case 'new': costForm={name:'',price:'',ship:'',note:'',parts:[{name:'',buy:'',per:1}]};costDelArmed=false;costSheet();break;
+    case 'addpart': keepCost();costForm.parts.push({name:'',buy:'',per:1});costSheet();break;
+    case 'dup': keepCost();costForm={...JSON.parse(JSON.stringify(costForm)),id:undefined,lark:'',name:costForm.name+' (สำเนา)'};costDelArmed=false;costSheet();break;
+    case 'save': {keepCost();const f=costForm,name=(f.name||'').trim();if(!name){toast('ใส่ชื่อสินค้าก่อน');break}
+      const parts=f.parts.filter(p=>(p.name||'').trim()||num(p.buy)).map(p=>({name:(p.name||'').trim(),buy:num(p.buy),per:num(p.per)||1}));
+      const rec={...f,name,parts,price:num(f.price),ship:num(f.ship),note:(f.note||'').trim(),updated:Date.now()};
+      if(f.id){const i=S.costs.findIndex(c=>c.id===f.id);S.costs[i]=rec}else{rec.id=uid();S.costs.push(rec)}
+      save();closeSheet();render();toast('บันทึกแล้ว');break}
+    case 'del': if(!costDelArmed){keepCost();costDelArmed=true;costSheet()}else{S.costs=S.costs.filter(c=>c.id!==costForm.id);save();closeSheet();render();toast('ลบแล้ว')}break;
+    case 'fees': feeSheet();break;
+    case 'savefees': {const f={};document.querySelectorAll('[data-fee]').forEach(el=>{(f[el.dataset.fee]??={})[el.dataset.fk]=num(el.value)});S.fees=f;save();closeSheet();render();toast('บันทึกค่าธรรมเนียมแล้ว');break}
+    case 'doimport': {if(!pendingCost)break;
+      pendingCost.items.forEach(i=>{const ex=S.costs.find(c=>(i.lark&&c.lark===i.lark)||c.name===i.name);
+        const rec={lark:i.lark||'',name:i.name,price:num(i.price),ship:num(i.ship),note:i.note||'',parts:(i.parts||[]).map(p=>({name:p.name||'',buy:num(p.buy),per:num(p.per)||1})),updated:Date.now()};
+        if(ex)Object.assign(ex,rec);else S.costs.push({id:uid(),...rec})});
+      S.costLark=Date.now();pendingCost=null;save();closeSheet();view='list';render();toast('นำเข้าต้นทุนแล้ว');break}
+    case 'backup': {const file=new File([JSON.stringify({app:'suanbuay-cost',exported:Date.now(),data:S},null,1)],`สำรอง-ต้นทุน-สวนบ๊วย-${dayKey(new Date())}.json`,{type:'application/json'});
+      shareOrDownload(file).then(ok=>{if(ok){S.lastBackup=Date.now();save();render();toast('สำรองแล้ว')}});break}
+    case 'csv': {const fs=fees();const rows=[['สินค้า','ต้นทุน/ชิ้น','ราคาขาย',...fs.map(c=>'กำไร '+c.n),'ส่วนประกอบ','หมายเหตุ']];
+      S.costs.forEach(c=>rows.push([c.name,unitCost(c),num(c.price),...fs.map(ch=>chProfit(c,ch)),c.parts.map(p=>`${p.name} ${r2(partAmt(p))}`).join(' + '),c.note]));
+      shareOrDownload(new File(['﻿'+rows.map(r=>r.map(csvq).join(',')).join('\n')],`ต้นทุน-สวนบ๊วย-${dayKey(new Date())}.csv`,{type:'text/csv'}));break}
+    case 'dorestore': if(pendingRestore){S=pendingRestore;S.costs=S.costs||[];pendingRestore=null;save();closeSheet();render();toast('นำข้อมูลกลับแล้ว')}break;
+  }
+});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.id==='q'){q=t.value;const pos=t.selectionStart;render();const n=$('#q');if(n){n.focus();n.setSelectionRange(pos,pos)}return}
+  if(t.id==='kcost'||t.id==='kgoal'){calc[t.id==='kcost'?'cost':'goal']=t.value;$('#krows').innerHTML=calcRows();return}
+  if(!costForm||!(t.dataset.pf||['cprice','cship'].includes(t.id)))return;keepCost();
+  if(t.dataset.pf){const el=document.querySelector(`[data-pamt="${t.dataset.pi}"]`);if(el)el.textContent=baht(r2(partAmt(costForm.parts[t.dataset.pi])))}
+  const tot=$('#ctotal');if(tot)tot.textContent=baht(unitCost(costForm));const pr=$('#cprofits');if(pr)pr.innerHTML=profitRows(costForm);
+});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='kid'){calc.id=t.value;render();return}
+  if(t.id!=='costfile'&&t.id!=='restorefile')return;const f=t.files&&t.files[0];if(!f)return;
+  f.text().then(txt=>{let j;try{j=JSON.parse(txt)}catch(err){toast('อ่านไฟล์ไม่ได้');return}
+    if(t.id==='costfile'){
+      if(!j||j.app!=='suanbuay-pos-costs'||!Array.isArray(j.items)){toast('ไฟล์นี้ไม่ใช่ไฟล์ต้นทุนจาก Lark');return}
+      pendingCost=j;costImportSheet();
+    }else{
+      if(!j||j.app!=='suanbuay-cost'||!j.data||!Array.isArray(j.data.costs)){toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอปนี้');return}
+      pendingRestore=j.data;openSheet(head('นำข้อมูลกลับ',`ไฟล์สำรองวันที่ ${j.exported?dt(j.exported):'-'}`)+`<div class="stack"><div class="kv"><span class="m">สินค้า</span><span class="num">${j.data.costs.length} รายการ</span></div>
+        <div class="warnbox">ข้อมูลในเครื่องนี้ตอนนี้จะถูกแทนที่ด้วยข้อมูลจากไฟล์</div><button class="btn primary block" data-ca="dorestore">ยืนยันนำข้อมูลกลับ</button></div>`)}
+  });t.value=''});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+render();
+if('serviceWorker' in navigator){
+  const hadController=!!navigator.serviceWorker.controller;let reloading=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloading){reloading=true;try{sessionStorage.setItem('justUpdated','1')}catch(e){}location.reload()}});
+  addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{})});
+  }).catch(()=>{}));
+  try{if(sessionStorage.getItem('justUpdated')){sessionStorage.removeItem('justUpdated');setTimeout(()=>toast('อัปเดตแอปเป็นเวอร์ชันล่าสุดแล้ว'),600)}}catch(e){}
+}
+</script>
+</body>
+</html>
