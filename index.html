@@ -212,6 +212,26 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%}
 .quick{display:flex;gap:6px;flex-wrap:wrap}
+.costlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:10px}
+.costcard{display:flex;flex-direction:column;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px;color:var(--ink);font:inherit}
+.cc-hd{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.cc-hd b{font-size:16px}
+.tag{font-size:11px;background:var(--plum-soft);color:var(--plum);border-radius:999px;padding:2px 8px}
+.cc-row{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--muted)}.cc-row b{color:var(--ink)}
+.cc-row .pos b{color:var(--plum)}.cc-row .neg,.cc-row .neg b{color:var(--warn)}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.chip{display:flex;flex-direction:column;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 2px;font-size:11px;color:var(--muted)}
+.chip b{font-size:13px;color:var(--ink)}.chip.neg{border-color:var(--warn)}.chip.neg b{color:var(--warn)}
+.cc-warn{font-size:12px;color:var(--warn)}
+.parts{display:flex;flex-direction:column;gap:8px}
+.part{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.part input{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px;font-size:16px;color:var(--ink);width:100%;min-width:0}
+.pnums{display:grid;grid-template-columns:1fr auto 1fr auto auto;gap:6px;align-items:end}
+.pnums label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted);min-width:0}
+.pnums>span{padding-bottom:10px;color:var(--muted)}.pnums>b{padding-bottom:10px;min-width:58px;text-align:right}
+.pdel{border:0;background:none;color:var(--muted);font-size:22px;padding:0 4px 6px}
+.costsum{background:var(--plum-soft);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+#cprofits{display:flex;flex-direction:column;gap:4px}
+label.f select,label.f textarea{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%;font-family:inherit}
 .quick button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 12px;font-size:14px}
 .kv{display:flex;justify-content:space-between;gap:10px;font-size:15px}
 .kv.big b{font-family:var(--f-disp);font-weight:500;font-size:24px}
@@ -394,12 +414,13 @@ const ICON={
   sell:'<path d="M3 4h2l2.4 11h11L21 7H6.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9" cy="19.5" r="1.5" fill="currentColor"/><circle cx="17" cy="19.5" r="1.5" fill="currentColor"/>',
   rent:'<path d="M8 3 4 6l2 4 2-1v12h8V9l2 1 2-4-4-3c0 2-1.8 3-4 3S8 5 8 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   stock:'<path d="M3 8 12 3l9 5v9l-9 5-9-5Z M3 8l9 5 9-5 M12 13v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  cost:'<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14.8 8.6c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.9-2.8 2.1 0 2.9 5.8 1.6 5.8 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.5-.6-3-1.6M12 5.5v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   sum:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   set:'<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
 };
 function renderTabs(){
   const out=S.rentals.filter(r=>r.status==='out').length, late=S.rentals.filter(r=>r.status==='out'&&Date.now()>dueOf(r)).length;
-  const t=[['sell','ขาย'],...(Sync.showTab()?[['orders','ออเดอร์']]:[]),['rent','เช่าชุด'],['stock','สต็อก'],['sum','สรุปยอด'],['set','ตั้งค่า']];
+  const t=[['sell','ขาย'],...(Sync.showTab()?[['orders','ออเดอร์']]:[]),['rent','เช่าชุด'],['stock','สต็อก'],['cost','ต้นทุน'],['sum','สรุปยอด'],['set','ตั้งค่า']];
   const no=Sync.count();
   $('#tabs').innerHTML=t.map(([k,n])=>`<button data-tab="${k}" ${view===k?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}${k==='rent'&&out?`<span class="badge num" ${late?'style="background:var(--warn);color:var(--on-warn)"':''}>${out}</span>`:''}${k==='orders'&&no?`<span class="badge num" style="background:var(--warn);color:var(--on-warn)">${no}</span>`:''}</button>`).join('');
 }
@@ -505,14 +526,120 @@ function renderSum(){
     <div class="kv"><span class="m">รับมัดจำ</span><span class="num">${baht(d.depIn)}</span></div>
     <div class="kv"><span class="m">คืนมัดจำ</span><span class="num">−${baht(d.depOut)}</span></div>
     <div class="kv"><span class="m">มัดจำที่ยังถืออยู่</span><span class="num">${baht(held)}</span></div>
-    <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>
+    <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>${sumProfit()}
   <div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?' · <span style="color:var(--plum)">ดูใบเสร็จ</span>':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`;
 }
+
+/* ---------- ต้นทุนและกำไร (เก็บในเครื่องนี้เท่านั้น ไม่ส่งขึ้นเมนูลูกค้าหรือ GitHub) ---------- */
+const CH=[['shop','หน้าร้าน',0,0],['tiktok','TikTok',32,1.07],['shopee','Shopee',21,1.07],['lazada','Lazada',23,0],['fb','Facebook',3,0]];
+const fees=()=>{const f=S.fees||{};return CH.map(([k,n,p,x])=>({k,n,pct:f[k]?.pct??p,fix:f[k]?.fix??x}))};
+const num=v=>{const n=Number(String(v??'').replace(/,/g,''));return isFinite(n)?n:0};
+const r2=n=>Math.round(n*100)/100;
+const partAmt=p=>num(p.buy)/(num(p.per)||1);
+const unitCost=c=>r2((c.parts||[]).reduce((a,p)=>a+partAmt(p),0)+num(c.ship));
+const chProfit=(c,ch)=>r2(num(c.price)-unitCost(c)-num(c.price)*ch.pct/100-(ch.fix||0));
+const costOfPid=pid=>{const c=(S.costs||[]).find(x=>x.pid&&x.pid===pid);return c?unitCost(c):null};
+const sgn=n=>n<0?'−'+baht(-n):baht(n);
+let costForm=null, costDelArmed=false, pendingCost=null;
+function renderCost(){
+  const list=S.costs||[], fs=fees();
+  const cards=list.map(c=>{const cost=unitCost(c),price=num(c.price),p=prod(c.pid);
+    const shop=chProfit(c,fs[0]);const pct=price?Math.round(shop/price*100):0;
+    return `<button class="costcard" data-cedit="${c.id}">
+      <div class="cc-hd"><b>${esc(c.name)}</b>${p?`<span class="tag">ผูกกับ ${esc(p.name)}</span>`:''}</div>
+      <div class="cc-row num"><span>ต้นทุน <b>${baht(cost)}</b></span><span>ขาย <b>${baht(price)}</b></span><span class="${shop<0?'neg':'pos'}">กำไร <b>${sgn(shop)}</b>${price?` (${pct}%)`:''}</span></div>
+      <div class="chips">${fs.slice(1).map(ch=>{const v=chProfit(c,ch);return `<span class="chip ${v<0?'neg':''}"><span>${ch.n}</span><b class="num">${sgn(v)}</b></span>`}).join('')}</div>
+      ${fs.slice(1).some(ch=>chProfit(c,ch)<0)?`<div class="cc-warn">ขายบางช่องทางแล้วขาดทุน ลองขึ้นราคาหรือลดต้นทุน</div>`:''}
+    </button>`}).join('');
+  return `<div class="panel"><div class="panelhd"><h2 style="margin:0">ต้นทุนและกำไร</h2><button class="btn primary" data-ca="new">+ เพิ่ม</button></div>
+    <p class="note">ต้นทุนต่อ 1 ชิ้น และกำไรที่เหลือจริงหลังหักค่าธรรมเนียมแต่ละช่องทาง แตะการ์ดเพื่อแก้ไข</p>
+    ${list.length?`<div class="costlist">${cards}</div>`:`<div class="empty">ยังไม่มีข้อมูลต้นทุน กด "นำเข้าจาก Lark" หรือ "+ เพิ่ม"</div>`}</div>
+  <div class="panel stack"><h2 style="margin:0">ข้อมูลจาก Lark</h2>
+    <p class="note" style="margin:0">${S.costLark?`นำเข้าล่าสุด ${dt(S.costLark)}`:'ยังไม่เคยนำเข้า'} · เลือกไฟล์ต้นทุนที่ได้จาก Claude (ชื่อขึ้นต้นว่า ต้นทุน-Lark) รายการเดิมจะอัปเดตตาม Lark ส่วนที่ผูกกับสินค้าไว้จะไม่หาย</p>
+    <label class="btn ghost" for="costfile">นำเข้าจาก Lark (เลือกไฟล์)</label><input id="costfile" class="vh" type="file" accept=".json,application/json">
+    <button class="btn ghost" data-ca="fees">ค่าธรรมเนียมแต่ละช่องทาง</button>
+    <p class="note" style="margin:0">ข้อมูลต้นทุนเก็บในเครื่องนี้เท่านั้น ไม่ขึ้นเมนูลูกค้า และอยู่ในไฟล์สำรองข้อมูลด้วย</p></div>`;
+}
+function costSheet(){
+  const f=costForm, isNew=!f.id;
+  const opts=S.products.filter(p=>!isRent(p.cat)).map(p=>`<option value="${p.id}" ${f.pid===p.id?'selected':''}>${esc(p.name)}</option>`).join('');
+  openSheet(head(isNew?'เพิ่มต้นทุนสินค้า':'แก้ไขต้นทุน',f.lark?'มาจาก Lark นำเข้าใหม่จะอัปเดตทับ':'')+`<div class="stack">
+    <label class="f">ชื่อสินค้า<input id="cname" value="${esc(f.name)}" autocomplete="off"></label>
+    <div class="note">ส่วนประกอบต้นทุน (ต่อ 1 ชิ้น) ซื้อมาเป็นแพ็กให้ใส่ราคาทั้งแพ็ก แล้วใส่ว่าได้กี่ชิ้น แอปหารให้</div>
+    <div class="parts">${f.parts.map((p,i)=>`<div class="part">
+      <input data-pf="name" data-pi="${i}" value="${esc(p.name)}" placeholder="เช่น บ๊วย, กระปุก, สติกเกอร์" autocomplete="off" aria-label="ชื่อส่วนประกอบ">
+      <div class="pnums"><label>ราคา<input data-pf="buy" data-pi="${i}" inputmode="decimal" value="${esc(p.buy)}"></label><span>÷</span><label>ได้กี่ชิ้น<input data-pf="per" data-pi="${i}" inputmode="decimal" value="${esc(p.per)}"></label><b class="num" data-pamt="${i}">${baht(r2(partAmt(p)))}</b><button class="pdel" data-cpdel="${i}" aria-label="ลบส่วนนี้">×</button></div></div>`).join('')}</div>
+    <button class="btn ghost" data-ca="addpart">+ เพิ่มส่วนประกอบ</button>
+    <div class="row2"><label class="f">ค่าส่งที่ร้านจ่าย/ชิ้น<input id="cship" inputmode="decimal" value="${esc(f.ship)}"></label><label class="f">ราคาขาย (บาท)<input id="cprice" inputmode="decimal" value="${esc(f.price)}"></label></div>
+    <div class="costsum"><div class="kv big"><span>ต้นทุน/ชิ้น</span><b class="num" id="ctotal">${baht(unitCost(f))}</b></div><div id="cprofits">${profitRows(f)}</div></div>
+    <label class="f">ผูกกับสินค้าในหน้าขาย<select id="cpid"><option value="">ไม่ผูก</option>${opts}</select></label>
+    <p class="note" style="margin:0">ผูกแล้ว หน้าสรุปยอดจะคิดกำไรจากของที่ขายได้จริงให้</p>
+    <label class="f">หมายเหตุ<textarea id="cnote" rows="3">${esc(f.note)}</textarea></label>
+    <button class="btn primary block" data-ca="save">บันทึก</button>
+    ${isNew?'':`<button class="btn ghost block" data-ca="del">${costDelArmed?'แตะอีกครั้งเพื่อลบ':'ลบรายการนี้'}</button>`}</div>`);
+}
+function profitRows(c){return fees().map(ch=>{const v=chProfit(c,ch);return `<div class="kv"><span class="m">กำไร ${ch.n}${ch.pct?` (หัก ${ch.pct}%${ch.fix?` + ${ch.fix} บาท`:''})`:''}</span><b class="num" ${v<0?'style="color:var(--warn)"':''}>${sgn(v)}</b></div>`}).join('')}
+function keepCost(){const f=costForm;if(!f)return;
+  const g=id=>document.getElementById(id);if(g('cname'))f.name=g('cname').value;if(g('cprice'))f.price=g('cprice').value;if(g('cship'))f.ship=g('cship').value;if(g('cnote'))f.note=g('cnote').value;if(g('cpid'))f.pid=g('cpid').value;
+  document.querySelectorAll('[data-pf]').forEach(el=>{const p=f.parts[el.dataset.pi];if(p)p[el.dataset.pf]=el.value})}
+function feeSheet(){openSheet(head('ค่าธรรมเนียมช่องทางขาย','คิดจากราคาขาย + ค่าคงที่ต่อออเดอร์')+`<div class="stack">${fees().slice(1).map(ch=>`<div class="row2"><label class="f">${ch.n} (%)<input data-fee="${ch.k}" data-fk="pct" inputmode="decimal" value="${ch.pct}"></label><label class="f">+ บาท/ออเดอร์<input data-fee="${ch.k}" data-fk="fix" inputmode="decimal" value="${ch.fix}"></label></div>`).join('')}
+  <button class="btn primary block" data-ca="savefees">บันทึก</button></div>`)}
+function costImportSheet(){const d=pendingCost,cur=S.costs||[];
+  const upd=d.items.filter(i=>cur.some(c=>(i.lark&&c.lark===i.lark)||c.name===i.name)).length;
+  openSheet(head('นำเข้าต้นทุนจาก Lark',`ไฟล์วันที่ ${d.exported?dt(d.exported):'-'}`)+`<div class="stack">
+    ${d.items.map(i=>`<div class="kv"><span>${esc(i.name)}</span><span class="num">${baht(unitCost(i))}</span></div>`).join('')}
+    <div class="warnbox">เพิ่มใหม่ ${d.items.length-upd} · อัปเดต ${upd} รายการ (ที่ผูกกับสินค้าไว้ยังอยู่)</div>
+    <button class="btn primary block" data-ca="doimport">ยืนยันนำเข้า</button></div>`)}
+function sumProfit(){
+  if(!(S.costs||[]).length)return '';
+  let rev=0,cost=0,miss=0;
+  S.sales.filter(s=>onDay(s.time)).forEach(s=>s.items.forEach(i=>{const c=i.cost??costOfPid(i.pid);
+    if(c==null){if(!isRent(i.cat))miss+=i.qty;return}rev+=i.price*i.qty;cost+=c*i.qty}));
+  const pr=r2(rev-cost);
+  return `<div class="panel"><h2>กำไรจากของที่ขาย${dayWord()}</h2>
+    <div class="kv"><span class="m">ยอดขาย (สินค้าที่มีต้นทุน)</span><span class="num">${baht(rev)}</span></div>
+    <div class="kv"><span class="m">ต้นทุน</span><span class="num">−${baht(r2(cost))}</span></div>
+    <div class="kv big"><span>กำไร</span><b class="num" ${pr<0?'style="color:var(--warn)"':''}>${sgn(pr)}</b></div>
+    ${miss?`<p class="note" style="margin:6px 0 0">มี ${miss} ชิ้นที่ยังไม่ได้ผูกต้นทุน จึงยังไม่นับ <button class="linkbtn" data-ca="gocost">ไปผูกที่หน้าต้นทุน</button></p>`:''}
+    <p class="note" style="margin:6px 0 0">กำไรหน้าร้าน ยังไม่หักค่าเช่าที่ ค่าแรง ค่าน้ำไฟ</p></div>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.cedit){const c=S.costs.find(x=>x.id===d.cedit);costForm=JSON.parse(JSON.stringify(c));if(!costForm.parts.length)costForm.parts=[{name:'',buy:'',per:1}];costDelArmed=false;costSheet();return}
+  if(d.cpdel!=null){keepCost();costForm.parts.splice(Number(d.cpdel),1);if(!costForm.parts.length)costForm.parts=[{name:'',buy:'',per:1}];costSheet();return}
+  switch(d.ca){
+    case 'new': costForm={name:'',price:'',ship:'',pid:'',note:'',parts:[{name:'',buy:'',per:1}]};costDelArmed=false;costSheet();break;
+    case 'addpart': keepCost();costForm.parts.push({name:'',buy:'',per:1});costSheet();break;
+    case 'save': {keepCost();const f=costForm,name=(f.name||'').trim();if(!name){toast('ใส่ชื่อสินค้าก่อน');break}
+      const parts=f.parts.filter(p=>(p.name||'').trim()||num(p.buy)).map(p=>({name:(p.name||'').trim(),buy:num(p.buy),per:num(p.per)||1}));
+      const rec={...f,name,parts,price:num(f.price),ship:num(f.ship),note:(f.note||'').trim(),updated:Date.now()};
+      S.costs=S.costs||[];if(rec.pid)S.costs.forEach(c=>{if(c.id!==rec.id&&c.pid===rec.pid)c.pid=''});
+      if(f.id){const i=S.costs.findIndex(c=>c.id===f.id);S.costs[i]=rec}else{rec.id=uid();S.costs.push(rec)}
+      save();closeSheet();render();toast('บันทึกต้นทุนแล้ว');break}
+    case 'del': if(!costDelArmed){keepCost();costDelArmed=true;costSheet()}else{S.costs=S.costs.filter(c=>c.id!==costForm.id);save();closeSheet();render();toast('ลบแล้ว')}break;
+    case 'fees': feeSheet();break;
+    case 'savefees': {const f={};document.querySelectorAll('[data-fee]').forEach(el=>{(f[el.dataset.fee]??={})[el.dataset.fk]=num(el.value)});S.fees=f;save();closeSheet();render();toast('บันทึกค่าธรรมเนียมแล้ว');break}
+    case 'doimport': {if(!pendingCost)break;S.costs=S.costs||[];
+      pendingCost.items.forEach(i=>{const ex=S.costs.find(c=>(i.lark&&c.lark===i.lark)||c.name===i.name);
+        const rec={lark:i.lark||'',name:i.name,price:num(i.price),ship:num(i.ship),note:i.note||'',parts:(i.parts||[]).map(p=>({name:p.name||'',buy:num(p.buy),per:num(p.per)||1})),updated:Date.now()};
+        if(ex)Object.assign(ex,rec);else S.costs.push({id:uid(),pid:'',...rec})});
+      S.costLark=Date.now();pendingCost=null;save();closeSheet();render();toast('นำเข้าต้นทุนแล้ว');break}
+    case 'gocost': view='cost';render();$('#main').scrollTop=0;break;
+  }
+});
+document.addEventListener('input',e=>{const t=e.target;
+  if(!costForm||!(t.dataset.pf||['cprice','cship'].includes(t.id)))return;keepCost();
+  if(t.dataset.pf){const el=document.querySelector(`[data-pamt="${t.dataset.pi}"]`);if(el)el.textContent=baht(r2(partAmt(costForm.parts[t.dataset.pi])))}
+  const tot=$('#ctotal');if(tot)tot.textContent=baht(unitCost(costForm));const pr=$('#cprofits');if(pr)pr.innerHTML=profitRows(costForm);
+});
+document.addEventListener('change',e=>{if(e.target.id!=='costfile')return;const f=e.target.files&&e.target.files[0];if(!f)return;
+  f.text().then(t=>{let j;try{j=JSON.parse(t)}catch(err){toast('อ่านไฟล์ไม่ได้');return}
+    if(!j||j.app!=='suanbuay-pos-costs'||!Array.isArray(j.items)){toast('ไฟล์นี้ไม่ใช่ไฟล์ต้นทุนจาก Lark');return}
+    pendingCost=j;costImportSheet()});e.target.value=''});
 
 /* ---------- Settings ---------- */
 let resetArmed=false, liveArmed=false, rmPinArmed=false;
 /* ---------- Owner PIN ---------- */
-const LOCKED_VIEWS=['stock','sum','set']; let unlockedUntil=0, pinBuf='', pinBad=false;
+const LOCKED_VIEWS=['stock','cost','sum','set']; let unlockedUntil=0, pinBuf='', pinBad=false;
 async function hashPin(pin){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('suanbuay:'+pin));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const isLocked=()=>!!S.pinHash&&Date.now()>unlockedUntil;
 function renderLock(){
@@ -832,7 +959,7 @@ document.addEventListener('click',e=>{
       break;
     case 'checkout': pay={method:'cash',received:''}; checkoutSheet(); break;
     case 'paid': {
-      const items=cart.map(c=>{const p=prod(c.pid);p.stock-=c.qty;return {pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty}});
+      const items=cart.map(c=>{const p=prod(c.pid);p.stock-=c.qty;const it={pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty};const cc=costOfPid(p.id);if(cc!=null)it.cost=cc;return it});
       const total=items.reduce((a,b)=>a+b.price*b.qty,0);
       const sale={id:uid(),no:nextNo(),time:Date.now(),items,total,method:pay.method,received:Number(pay.received)||total};
       S.sales.push(sale);cart=[];save();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();openReceipt(saleRcpt(sale),true);break}
@@ -909,7 +1036,7 @@ function render(){
   $('#samplepill').hidden=!!S.live;
   $('#today').textContent=new Date().toLocaleDateString('th-TH',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
   if(view==='orders'&&!Sync.showTab())view='sell';
-  const v=(LOCKED_VIEWS.includes(view)&&isLocked())?renderLock():{sell:renderSell,orders:Sync.renderOrders,rent:renderRent,stock:renderStock,sum:renderSum,set:renderSet}[view]();
+  const v=(LOCKED_VIEWS.includes(view)&&isLocked())?renderLock():{sell:renderSell,orders:Sync.renderOrders,rent:renderRent,stock:renderStock,cost:renderCost,sum:renderSum,set:renderSet}[view]();
   $('#main').innerHTML=`<div class="view">${needBackup()?backupStrip():''}${v}</div>`;renderTabs();applySearch();
 }
 /* ---------- Countdown & alerts ---------- */
