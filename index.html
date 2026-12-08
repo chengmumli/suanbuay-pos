@@ -3,7 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#4F7A3A">
+<meta name="theme-color" content="#FFFDF8">
+<script>
+/* โหมดหน้าจอ: light / dark / auto (ตามเครื่อง) เก็บแยกต่อเครื่อง */
+const THEME_KEY='suanbuay-theme';
+function themePref(){try{const v=localStorage.getItem(THEME_KEY);return v==='light'||v==='dark'?v:'auto'}catch(e){return 'auto'}}
+function applyTheme(){const v=themePref(),r=document.documentElement;
+  if(v==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',v);
+  const dark=v==='dark'||(v==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=dark?'#26201C':'#FFFDF8'}
+applyTheme();
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)}catch(e){}
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -195,6 +206,7 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .sheet .hd .x{margin-left:auto;border:0;background:var(--sunk);width:32px;height:32px;border-radius:50%;font-size:18px;line-height:1;flex:none}
 .stack{display:flex;flex-direction:column;gap:12px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg3{grid-template-columns:1fr 1fr 1fr}
 .seg button{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:12px;font-weight:500}
 .seg button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
@@ -517,7 +529,11 @@ function pinPanel(){
   :`<div class="panel stack"><h2>PIN เจ้าของ</h2><p class="note" style="margin:0">ตั้ง PIN เพื่อล็อกหน้าสต็อก (แก้ราคา ลบสินค้า) สรุปยอด และตั้งค่า ไม่ให้คนช่วยขายเข้าได้</p>${inputs}<button class="btn primary" data-act="setpin">ตั้ง PIN</button></div>`;
 }
 function renderSet(){
-  return pinPanel()+Sync.panel()+`<div class="panel stack"><h2>รับเงินพร้อมเพย์</h2>
+  const th=themePref();
+  return pinPanel()+Sync.panel()+`<div class="panel stack"><h2>หน้าจอ</h2>
+    <div class="seg seg3">${[['light','สว่าง'],['dark','มืด'],['auto','ตามเครื่อง']].map(([v,l])=>`<button data-theme-set="${v}" aria-pressed="${th===v}">${l}</button>`).join('')}</div>
+    <p class="note" style="margin:0">"ตามเครื่อง" จะเปลี่ยนเองตามโหมดมืด/สว่างของ iPhone หรือ iPad ตั้งแยกได้แต่ละเครื่อง</p></div>
+  <div class="panel stack"><h2>รับเงินพร้อมเพย์</h2>
     <label class="f">เบอร์มือถือหรือเลขบัตรประชาชนที่ผูกพร้อมเพย์<input id="ppid" inputmode="numeric" value="${esc(S.ppid)}"></label>
     ${S.ppid==='0812345678'?`<div class="warnbox">ตอนนี้เป็นเบอร์ตัวอย่าง อย่าให้ลูกค้าสแกนจ่ายจริงจนกว่าจะเปลี่ยนเป็นเบอร์ของสวน</div>`:''}
     <button class="btn primary" data-act="saveppid">บันทึกเบอร์</button></div>
@@ -765,6 +781,7 @@ document.addEventListener('click',e=>{
   const b=t.closest('button'); if(!b) return;
   const d=b.dataset;
   if(Sync.click(d))return;
+  if(d.themeSet){try{if(d.themeSet==='auto')localStorage.removeItem(THEME_KEY);else localStorage.setItem(THEME_KEY,d.themeSet)}catch(e){}applyTheme();render();return}
   if(d.filter){filter=d.filter;q='';render();return}
   if(d.prod){const p=prod(d.prod);
     if(isRent(p.cat)){rentForm={pid:p.id,qty:1,method:'cash',hours:S.rentHours};rentSheet();return}
