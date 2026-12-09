@@ -1,6 +1,6 @@
 // แอปคิดต้นทุน: แคชไฟล์ไว้ในเครื่อง เปิดได้แม้ไม่มีเน็ต
 // เปลี่ยนเลขเวอร์ชันทุกครั้งที่อัปเดตไฟล์
-const CACHE = 'suanbuay-cost-v1';
+const CACHE = 'suanbuay-cost-v2';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
