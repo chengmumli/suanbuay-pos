@@ -253,6 +253,18 @@ label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10
 .costlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:10px}
 .costcard{display:flex;flex-direction:column;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px;color:var(--ink);font:inherit}
 .cc-hd b{font-size:16px}
+.cc-hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border:0;background:none;padding:0;text-align:left;color:var(--ink);font:inherit;width:100%}
+.cc-edit{font-size:12px;color:var(--plum);white-space:nowrap}
+.cc-price{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cc-cost{font-size:14px;color:var(--muted)}.cc-cost b{color:var(--ink)}
+.pstep{display:flex;align-items:stretch;gap:6px}
+.pstep button{border:1px solid var(--line);background:var(--surface);border-radius:10px;min-width:44px;font-weight:600;font-size:15px}
+.pstep button:active{background:var(--plum-soft)}
+.pstep label{display:flex;flex-direction:column;align-items:center;gap:0;font-size:11px;color:var(--muted)}
+.pstep input{width:96px;border:1.5px solid var(--plum);background:var(--surface);border-radius:10px;padding:6px 8px;font-size:20px;font-weight:600;text-align:center;color:var(--ink)}
+.cc-profit{display:flex;align-items:baseline;gap:8px;font-size:14px;color:var(--muted);margin-bottom:8px}
+.cc-profit b{font-family:var(--f-disp);font-weight:500;font-size:24px}
+.cc-profit.pos b{color:var(--plum)}.cc-profit.neg b,.cc-profit.neg{color:var(--warn)}
 .cc-row{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--muted)}.cc-row b{color:var(--ink)}
 .cc-row .pos b{color:var(--plum)}.cc-row .neg,.cc-row .neg b{color:var(--warn)}
 .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -317,20 +329,26 @@ const sgn=n=>n<0?'−'+baht(-n):baht(n);
 function suggest(cost,ch,goal,mode){const k=1-ch.pct/100-(mode==='pct'?goal/100:0);if(k<=0)return null;return Math.ceil((cost+(ch.fix||0)+(mode==='pct'?0:goal))/k)}
 
 /* ---------- หน้า: รายการต้นทุน ---------- */
+function cardDyn(c){const fs=fees(),price=num(c.price),shop=chProfit(c,fs[0]),pct=price?Math.round(shop/price*100):0;
+  return `<div class="cc-profit ${shop<0?'neg':'pos'}"><span>${shop<0?'ขาดทุน':'กำไร'}หน้าร้าน</span><b class="num">${sgn(shop)}</b>${price?`<span class="num">(${pct}%)</span>`:''}</div>
+    <div class="chips">${fs.slice(1).map(ch=>{const v=chProfit(c,ch);return `<span class="chip ${v<0?'neg':''}"><span>${ch.n}</span><b class="num">${sgn(v)}</b></span>`}).join('')}</div>
+    ${fs.slice(1).some(ch=>chProfit(c,ch)<0)?`<div class="cc-warn">ขายบางช่องทางแล้วขาดทุน ลองขึ้นราคา หรือดูราคาที่ควรตั้งในแท็บ "ตั้งราคา"</div>`:''}`}
 function renderList(){
-  const fs=fees(), list=S.costs.filter(c=>!q||c.name.toLowerCase().includes(q.toLowerCase()));
-  const cards=list.map(c=>{const cost=unitCost(c),price=num(c.price),shop=chProfit(c,fs[0]),pct=price?Math.round(shop/price*100):0;
-    return `<button class="costcard" data-cedit="${c.id}">
-      <div class="cc-hd"><b>${esc(c.name)}</b></div>
-      <div class="cc-row num"><span>ต้นทุน <b>${baht(cost)}</b></span><span>ขาย <b>${baht(price)}</b></span><span class="${shop<0?'neg':'pos'}">กำไร <b>${sgn(shop)}</b>${price?` (${pct}%)`:''}</span></div>
-      <div class="chips">${fs.slice(1).map(ch=>{const v=chProfit(c,ch);return `<span class="chip ${v<0?'neg':''}"><span>${ch.n}</span><b class="num">${sgn(v)}</b></span>`}).join('')}</div>
-      ${fs.slice(1).some(ch=>chProfit(c,ch)<0)?`<div class="cc-warn">ขายบางช่องทางแล้วขาดทุน ดูราคาที่ควรตั้งในแท็บ "ตั้งราคา"</div>`:''}
-    </button>`}).join('');
+  const list=S.costs.filter(c=>!q||c.name.toLowerCase().includes(q.toLowerCase()));
+  const cards=list.map(c=>`<div class="costcard">
+      <button class="cc-hd" data-cedit="${c.id}"><b>${esc(c.name)}</b><span class="cc-edit">แก้ต้นทุน ›</span></button>
+      <div class="cc-price"><span class="cc-cost">ต้นทุน <b class="num">${baht(unitCost(c))}</b></span>
+        <div class="pstep"><button data-pstep="-5" data-pid="${c.id}" aria-label="ลดราคา 5 บาท">−5</button><label><span>ราคาขาย</span><input data-price="${c.id}" inputmode="decimal" value="${num(c.price)||''}" aria-label="ราคาขาย ${esc(c.name)}"></label><button data-pstep="5" data-pid="${c.id}" aria-label="เพิ่มราคา 5 บาท">+5</button></div></div>
+      <div data-cdyn="${c.id}">${cardDyn(c)}</div>
+    </div>`).join('');
   return `<div class="panel"><div class="panelhd"><h2 style="margin:0">ต้นทุนต่อชิ้น</h2><button class="btn primary" data-ca="new">+ เพิ่มสินค้า</button></div>
-    <p class="note">กำไรที่เหลือจริงต่อ 1 ชิ้น หลังหักค่าธรรมเนียมแต่ละช่องทาง แตะการ์ดเพื่อแก้ไข</p>
+    <p class="note">แก้ราคาขายในช่องได้เลย กำไรจะเปลี่ยนทันทีและบันทึกให้เอง แตะชื่อสินค้าเพื่อแก้ต้นทุน</p>
     ${S.costs.length>4?`<label class="search"><input id="q" type="search" placeholder="ค้นหาสินค้า" value="${esc(q)}" autocomplete="off"></label>`:''}
     ${S.costs.length?`<div class="costlist">${cards||'<div class="empty">ไม่พบสินค้า</div>'}</div>`:`<div class="empty">ยังไม่มีสินค้า กด "+ เพิ่มสินค้า" หรือไปที่ ตั้งค่า > นำเข้าจาก Lark</div>`}</div>`;
 }
+function setPrice(id,v,fromInput){const c=S.costs.find(x=>x.id===id);if(!c)return;c.price=Math.max(0,r2(num(v)));c.updated=Date.now();save();
+  const d=document.querySelector(`[data-cdyn="${id}"]`);if(d)d.innerHTML=cardDyn(c);
+  if(!fromInput){const i=document.querySelector(`[data-price="${id}"]`);if(i)i.value=c.price||''}}
 /* ---------- หน้า: ตั้งราคา ---------- */
 let calc={id:'',cost:'',goal:30,mode:'baht'};
 function calcRows(){
@@ -417,6 +435,7 @@ function render(){
 document.addEventListener('click',e=>{const t=e.target;
   if(t.matches('[data-close]')&&(t.classList.contains('overlay')||t.classList.contains('x'))){closeSheet();return}
   const b=t.closest('button');if(!b)return;const d=b.dataset;
+  if(d.pstep){const c=S.costs.find(x=>x.id===d.pid);if(c)setPrice(c.id,num(c.price)+Number(d.pstep));return}
   if(d.tab){view=d.tab;render();$('#main').scrollTop=0;return}
   if(d.themeSet){try{if(d.themeSet==='auto')localStorage.removeItem(THEME_KEY);else localStorage.setItem(THEME_KEY,d.themeSet)}catch(e){}applyTheme();render();return}
   if(d.kmode){calc.mode=d.kmode;calc.goal=d.kmode==='pct'?30:30;render();return}
@@ -449,6 +468,7 @@ document.addEventListener('click',e=>{const t=e.target;
 });
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='q'){q=t.value;const pos=t.selectionStart;render();const n=$('#q');if(n){n.focus();n.setSelectionRange(pos,pos)}return}
+  if(t.dataset.price){setPrice(t.dataset.price,t.value,true);return}
   if(t.id==='kcost'||t.id==='kgoal'){calc[t.id==='kcost'?'cost':'goal']=t.value;$('#krows').innerHTML=calcRows();return}
   if(!costForm||!(t.dataset.pf||['cprice','cship'].includes(t.id)))return;keepCost();
   if(t.dataset.pf){const el=document.querySelector(`[data-pamt="${t.dataset.pi}"]`);if(el)el.textContent=baht(r2(partAmt(costForm.parts[t.dataset.pi])))}
