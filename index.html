@@ -210,6 +210,8 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .seg button{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:12px;font-weight:500}
 .seg button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.sortrow{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:10px;font-size:14px;color:var(--muted)}
+.sortrow select{font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px}
 label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%}
 .quick{display:flex;gap:6px;flex-wrap:wrap}
 .quick button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 12px;font-size:14px}
@@ -417,10 +419,10 @@ function cartHTML(){
      <button class="btn primary block" data-act="checkout">คิดเงิน</button>`;
 }
 function renderSell(){
-  const list=S.products;
+  const list=sorted(S.products);
   const chips=[['all','ทั้งหมด','var(--ink)'],...Object.entries(CATS).map(([k,c])=>[k,c.name,c.color])];
   return `<div class="sell"><div>
-    ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}
+    ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}${sortBox()}
     <div class="chips" role="group" aria-label="หมวดสินค้า">${chips.map(([k,n,c])=>`<button class="chip" data-filter="${k}" aria-pressed="${filter===k}">${k!=='all'?`<span class="dot" style="background:${c}"></span>`:''}${n}</button>`).join('')}</div>
     <div class="grid">${list.map(p=>{
       const inCart=cart.find(c=>c.pid===p.id)?.qty||0;
@@ -454,6 +456,18 @@ function renderRent(){
     <div class="meta num">${esc(r.name)} × ${r.qty} · ${tm(r.time)}–${tm(r.returnTime)}${r.deduct?` · หัก ${baht(r.deduct)}`:''}</div></div>`).join(''):`<div class="empty">ยังไม่มี</div>`}</div>`;
 }
 
+/* ลำดับสินค้า: เก็บแยกต่อเครื่อง จัดเฉพาะตอนแสดง ไม่แก้ลำดับจริงใน S.products */
+const SORT_KEY='suanbuay-sort';
+const SORTS=[['added','ตามที่เพิ่ม'],['az','ตัวอักษร ก → ฮ'],['za','ตัวอักษร ฮ → ก']];
+let sortBy='added';try{const v=localStorage.getItem(SORT_KEY);if(SORTS.some(([k])=>k===v))sortBy=v}catch(e){}
+const thColl=new Intl.Collator('th',{numeric:true});
+function sorted(list){
+  if(sortBy==='added')return list;
+  const dir=sortBy==='za'?-1:1;
+  // ชื่อซ้ำกัน (เช่น ฮั่นฝูผู้หญิง) เรียงต่อด้วยรหัส
+  return list.slice().sort((a,b)=>dir*(thColl.compare(a.name,b.name)||thColl.compare(a.code||'',b.code||'')));
+}
+const sortBox=()=>`<label class="sortrow">เรียง <select id="sortby">${SORTS.map(([k,n])=>`<option value="${k}" ${sortBy===k?'selected':''}>${n}</option>`).join('')}</select></label>`;
 const qKey=p=>[p.code,p.name,CATS[p.cat]?.name].join(' ').toLowerCase();
 const searchBox=ph=>`<label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="${ph}" value="${esc(q)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="ค้นหาสินค้า"></label>`;
 function applySearch(){
@@ -468,7 +482,7 @@ function applySearch(){
 }
 /* ---------- Stock ---------- */
 function renderStock(){
-  return `<div class="panel"><div class="panelhd"><h2 style="margin:0">สินค้าและสต็อก</h2><span style="display:flex;gap:8px"><button class="btn ghost" data-act="cats">หมวด</button><button class="btn primary" data-act="newprod">+ เพิ่มสินค้า</button></span></div>${searchBox('ค้นหาสินค้าในสต็อก')}<div class="empty" id="noresult" hidden></div>${Object.entries(CATS).map(([k,c])=>`<div class="stockgroup"><h3>${c.name}</h3>${S.products.filter(p=>p.cat===k).map(p=>
+  return `<div class="panel"><div class="panelhd"><h2 style="margin:0">สินค้าและสต็อก</h2><span style="display:flex;gap:8px"><button class="btn ghost" data-act="cats">หมวด</button><button class="btn primary" data-act="newprod">+ เพิ่มสินค้า</button></span></div>${searchBox('ค้นหาสินค้าในสต็อก')}${sortBox()}<div class="empty" id="noresult" hidden></div>${Object.entries(CATS).map(([k,c])=>`<div class="stockgroup"><h3>${c.name}</h3>${sorted(S.products.filter(p=>p.cat===k)).map(p=>
     `<div class="stockrow" data-q="${esc(qKey(p))}"><span class="th" style="--c:${c.color}">${p.img?`<img src="${p.img}" alt="">`:''}</span><button class="editbtn" data-edit="${p.id}"><div>${p.code?esc(p.code)+' ':''}${esc(p.name)}</div><div class="sub num">${baht(p.price)}${p.deposit?` · มัดจำ ${baht(p.deposit)}`:''} · <span style="color:var(--plum)">แก้ไข</span></div></button>
     <div class="step"><button data-sdec="${p.id}" aria-label="ลดสต็อก">−</button><span class="num" style="min-width:34px;${p.stock<=3?'color:var(--warn);font-weight:600':''}">${p.stock}</span><button data-sinc="${p.id}" aria-label="เพิ่มสต็อก">+</button></div></div>`).join('')}</div>`).join('')}
   <p class="note">แตะชื่อสินค้าเพื่อใส่รูป แก้ราคา หรือลบสินค้า ขายแล้วระบบตัดสต็อกให้เอง ปุ่ม + − ใช้ตอนเติมของหรือนับของจริงไม่ตรง ชุดเช่าจะนับเฉพาะชุดที่ว่างอยู่</p></div>`;
@@ -646,6 +660,7 @@ function dropCat(id){S.cats=S.cats.filter(c=>c.id!==id);if(filter===id)filter="a
 function keepCatNames(){(S.cats||[]).forEach(c=>{const el=document.getElementById('cat-'+c.id);if(el&&el.value.trim())c.name=el.value.trim()})}
 function keepEd(){[['ename','name'],['eprice','price'],['estock','stock'],['edep','deposit'],['ecode','code']].forEach(([id,k])=>{const el=document.getElementById(id);if(el)edForm[k]=el.value})}
 document.addEventListener('change',e=>{
+  if(e.target.id==='sortby'){sortBy=e.target.value;try{localStorage.setItem(SORT_KEY,sortBy)}catch(err){}render();return}
   if(e.target.id==='sumday'){const v=e.target.value;sumDay=(!v||v>=dayKey(new Date()))?null:v;render();return}
   if(e.target.id==='importfile'){const f=e.target.files&&e.target.files[0];if(!f)return;f.text().then(t=>{
       let j;try{j=JSON.parse(t)}catch(err){toast('อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์สำรองจากแอปนี้');return}
