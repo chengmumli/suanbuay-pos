@@ -47,7 +47,7 @@ img{max-width:100%}
   --plum:#4F7A3A; --on-plum:#FFFFFF; --plum-soft:#E8F0E0;
   --pink:#E8A0B4; --pink-soft:#FBE7EE; --pink-ink:#9C3F62;
   --c-prod:#4F7A3A; --c-gift:#B07A2A; --c-drink:#3D7E86; --c-rent:#D27894; --c-5:#7B63A6; --c-6:#A0522D; --c-7:#4A6FA5;
-  --ok:#4F7A3A; --warn:#B4561B; --on-warn:#FFFFFF; --logo-bg:transparent;
+  --ok:#4F7A3A; --warn:#B4561B; --on-warn:#FFFFFF; --logo-bg:transparent; --red:#B3261E; --red-soft:#FBDAD7; --red-line:#EFA9A3;
   --f-body:"Sarabun",system-ui,-apple-system,"Sukhumvit Set",sans-serif;
   --f-disp:"Prompt","Sarabun",system-ui,sans-serif;
   --r:12px;
@@ -57,13 +57,13 @@ img{max-width:100%}
   --plum:#8FBC74; --on-plum:#18220F; --plum-soft:#2D3A25;
   --pink:#E8A0B4; --pink-soft:#3E2932; --pink-ink:#F2B9CA;
   --c-prod:#8FBC74; --c-gift:#E0AE62; --c-drink:#7EC0C6; --c-rent:#EBA3BA; --c-5:#B9A4E0; --c-6:#E39A72; --c-7:#93B4E6;
-  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; color-scheme:dark}}
+  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; --red:#FFB4AB; --red-soft:#5A2723; --red-line:#8C423B; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#1C1815; --surface:#26201C; --sunk:#302924; --ink:#F3ECE2; --muted:#B3A598; --line:#3B332D;
   --plum:#8FBC74; --on-plum:#18220F; --plum-soft:#2D3A25;
   --pink:#E8A0B4; --pink-soft:#3E2932; --pink-ink:#F2B9CA;
   --c-prod:#8FBC74; --c-gift:#E0AE62; --c-drink:#7EC0C6; --c-rent:#EBA3BA; --c-5:#B9A4E0; --c-6:#E39A72; --c-7:#93B4E6;
-  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; color-scheme:dark}
+  --ok:#8FBC74; --warn:#EE9A5E; --on-warn:#2A1505; --logo-bg:#FAF6EE; --red:#FFB4AB; --red-soft:#5A2723; --red-line:#8C423B; color-scheme:dark}
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
@@ -195,6 +195,7 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .btn.block{width:100%}
 .btn[disabled]{opacity:.4;cursor:not-allowed}
 .btn.ghost{background:none;border:1px solid var(--line)}
+.btn.softred{background:var(--red-soft);color:var(--red);border:1px solid var(--red-line);font-weight:600}
 .empty{color:var(--muted);font-size:14px;padding:18px 0;text-align:center}
 .cartdock{position:sticky;bottom:10px;margin-top:14px;display:flex;justify-content:flex-end;gap:8px}
 .cartdock .btn{flex:none;border-radius:14px;background:var(--surface);color:var(--plum);box-shadow:0 6px 20px rgb(0 0 0 / .18)}
@@ -438,7 +439,7 @@ let clearedCart=null;
 function clearBtn(){
   if(cart.length)clearedCart=null;
   return clearedCart?'<button class="btn ghost sm" data-act="undoclear">↩ เอาตะกร้าคืน</button>'
-    :`<button class="btn ghost sm" data-act="clearcart" ${cart.length?'':'disabled'}>ล้างตะกร้า</button>`;
+    :`<button class="btn softred sm" data-act="clearcart" ${cart.length?'':'disabled'}>ล้างตะกร้า</button>`;
 }
 function renderSell(){
   const list=sorted(S.products);
