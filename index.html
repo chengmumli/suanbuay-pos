@@ -432,11 +432,13 @@ function cartHTML(){
     <div class="step"><button data-dec="${p.id}" aria-label="ลด">−</button><span class="num">${c.qty}</span><button data-inc="${p.id}" aria-label="เพิ่ม">+</button></div>
     <div class="num" style="min-width:56px;text-align:right">${baht(p.price*c.qty)}</div></div>`}).join('')
   + `<div style="height:10px"></div>${extraBtn}<div class="total"><span>รวม ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></div>
-     <button class="btn primary block" data-act="checkout">คิดเงิน</button>`;
+     <button class="btn primary block" data-act="checkout">คิดเงิน</button>
+     ${Sync.active()&&!Sync.billWho()?'<button class="btn ghost block" style="margin-top:8px" data-act="hold">ยังไม่จ่าย เก็บเป็นบิล</button>':''}`;
 }
 /* ล้างตะกร้า: กดครั้งเดียวล้างเลย แล้วปุ่มเดิมกลายเป็น "เอาคืน" จนกว่าจะใส่ของใหม่ */
 let clearedCart=null;
 function clearBtn(){
+  if(Sync.billWho())return '';
   if(cart.length)clearedCart=null;
   return clearedCart?'<button class="btn ghost sm" data-act="undoclear">↩ เอาตะกร้าคืน</button>'
     :`<button class="btn softred sm" data-act="clearcart" ${cart.length?'':'disabled'}>ล้างตะกร้า</button>`;
@@ -444,7 +446,7 @@ function clearBtn(){
 function renderSell(){
   const list=sorted(S.products);
   const chips=[['all','ทั้งหมด','var(--ink)'],...Object.entries(CATS).map(([k,c])=>[k,c.name,c.color])];
-  return `<div class="sell"><div>
+  return `<div class="sell"><div>${Sync.bar()}
     ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}<div class="sellbar">${clearBtn()}${sortBox()}</div>
     <div class="chips" role="group" aria-label="หมวดสินค้า">${chips.map(([k,n,c])=>`<button class="chip" data-filter="${k}" aria-pressed="${filter===k}">${k!=='all'?`<span class="dot" style="background:${c}"></span>`:''}${n}</button>`).join('')}</div>
     <div class="grid">${list.map(p=>{
@@ -617,7 +619,7 @@ function head(title,sub){return `<div class="hd"><div><h3>${title}</h3>${sub?`<d
 let pay={method:'cash',received:''};
 function checkoutSheet(){
   const t=cartTotal(); const rec=Number(pay.received)||0;
-  openSheet(head('คิดเงิน',`${cartCount()} ชิ้น`)+`<div class="stack">
+  openSheet(head('คิดเงิน',`${Sync.billWho()?esc(Sync.billWho())+' · ':''}${cartCount()} ชิ้น`)+`<div class="stack">${Sync.missBox()}
     <div class="kv big"><span>ยอดชำระ</span><b class="num">${baht(t)}</b></div>
     <div class="seg"><button data-pay="cash" aria-pressed="${pay.method==='cash'}">เงินสด</button><button data-pay="pp" aria-pressed="${pay.method==='pp'}">สแกนพร้อมเพย์</button></div>
     ${pay.method==='cash'?`<label class="f">รับเงินมา<input id="recv" inputmode="decimal" value="${esc(pay.received)}" placeholder="${t}"></label>
@@ -911,11 +913,11 @@ document.addEventListener('click',e=>{
       const items=cart.map(c=>{const p=cartItem(c);p.stock-=c.qty;return {pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty}});
       const total=items.reduce((a,b)=>a+b.price*b.qty,0);
       const sale={id:uid(),no:nextNo(),time:Date.now(),items,total,method:pay.method,received:Number(pay.received)||total};
-      S.sales.push(sale);cart=[];save();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();openReceipt(saleRcpt(sale),true);break}
+      S.sales.push(sale);cart=[];save();Sync.settle();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();openReceipt(saleRcpt(sale),true);break}
     case 'rentpaid': {
       keepRentInputs();const p=prod(rentForm.pid);p.stock-=rentForm.qty;
       const rec={id:uid(),no:nextNo(),time:Date.now(),pid:p.id,name:(p.code?p.code+' ':'')+p.name,customer:rentForm.customer.trim(),phone:rentForm.phone.trim(),qty:rentForm.qty,fee:p.price,deposit:p.deposit,method:rentForm.method,status:'out',hours:rentForm.hours,due:Date.now()+rentForm.hours*3600e3};
-      S.rentals.push(rec);save();Sync.costume(p,rec.id);closeSheet();render();if(!Sync.nextRent())openReceipt(rentRcpt(rec),true);break}
+      S.rentals.push(rec);save();Sync.costume(p,rec.id);closeSheet();render();if(!Sync.nextRent(p.id))openReceipt(rentRcpt(rec),true);break}
     case 'close': closeSheet(); break;
     case 'print': window.print(); break;
     case 'saverc': shareReceipt(false); break;
