@@ -1,6 +1,6 @@
 // แคชไฟล์แอปไว้ในเครื่อง ให้เปิดได้แม้ไม่มีเน็ต
 // เปลี่ยนเลขเวอร์ชันทุกครั้งที่อัปเดตไฟล์
-const CACHE = 'suanbuay-pos-v21';
+const CACHE = 'suanbuay-pos-v22';
 const ASSETS = ['./', 'index.html', 'qrcode.js', 'sync.js', 'sync-config.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   // รูปชุดเช่า
@@ -63,5 +63,3 @@ self.addEventListener('fetch', e => {
     return cached || fresh;
   }));
 });
-
-// รุ่นไฟล์: หน้าออเดอร์รอจัดการ (ไฟล์นี้เปลี่ยน = ทุกเครื่องโหลดไฟล์แอปชุดใหม่)

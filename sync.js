@@ -1,7 +1,8 @@
 /* ระบบออนไลน์ของ POS (ขั้นที่ 1)
    - รับออเดอร์ที่ลูกค้าส่งจากหน้าเมนู (แท็บ "ออเดอร์" → ออเดอร์ใหม่)
-   - ออเดอร์ที่รับแล้วแต่ยังไม่เสร็จ พนักงานทุกเครื่องเห็นเหมือนกัน (แท็บ "ออเดอร์" → รอจัดการ)
-     ในฐานข้อมูล: status = accepted และ handled_at ว่าง = รอจัดการ, มี handled_at = เสร็จแล้ว
+   - ออเดอร์ที่รับแล้ว และรายการที่พนักงานคีย์แล้วเก็บไว้ เป็นบิลรอคิดเงิน แยกตามโต๊ะ/ชื่อ เห็นเหมือนกันทุกเครื่อง (แท็บ "ออเดอร์" → รอคิดเงิน)
+     ในฐานข้อมูล: status = accepted และ handled_at ว่าง = ยังไม่จ่าย, มี handled_at = จ่ายแล้วหรือยกเลิก
+     บิลที่พนักงานคีย์เองมี device ขึ้นต้นด้วย "pos-"
    - ส่งสถานะชุดเช่า (เช่าอยู่/ว่าง) ขึ้นไปให้หน้าเมนูโชว์ "ไม่ว่าง" และกันเช่าซ้อนข้ามเครื่อง
    ถ้าไม่ได้ตั้งค่า sync-config.js หรือปิดสวิตช์ในหน้าตั้งค่า แอปทำงานแบบเดิมทุกอย่าง (ข้อมูลยังอยู่ในเครื่อง)
    ใช้ตัวแปรจากสคริปต์หลักใน index.html: S, prod, isRent, cart, view, render, renderTabs, toast, beep, esc, baht, tm, openSheet ฯลฯ */
@@ -14,10 +15,10 @@ const Sync = (() => {
 
   let st = {};
   try { st = JSON.parse(localStorage.getItem(LK) || '{}') || {} } catch (e) { st = {} }
-  st.outbox = st.outbox || []; st.remote = st.remote || {}; st.orders = st.orders || []; st.todo = st.todo || []; st.seen = st.seen || [];
+  st.outbox = st.outbox || []; st.remote = st.remote || {}; st.orders = st.orders || []; st.todo = st.todo || []; st.held = st.held || []; st.seen = st.seen || [];
   const keep = () => { try { localStorage.setItem(LK, JSON.stringify(st)) } catch (e) {} };
 
-  let net = {ok: null, at: 0, err: ''}, busy = false, again = false, n = 0, lastNag = 0, loginBusy = false, rejArmed = '', sub = '', lastDone = null;
+  let net = {ok: null, at: 0, err: ''}, busy = false, again = false, n = 0, lastNag = 0, loginBusy = false, rejArmed = '', sub = '', lastDone = null, bill = null;
 
   const configured = () => !!(BASE && KEY);
   const enabled = () => configured() && st.on !== false;           // สวิตช์ในเครื่องนี้
@@ -58,12 +59,14 @@ const Sync = (() => {
 
   /* ---------- วนเช็กทุก 5 วินาที ---------- */
   const snap = () => JSON.stringify([st.orders.map(o => o.id), st.todo.map(o => o.id), st.open]);
-  // แยกออเดอร์ใหม่กับรอจัดการ โดยนับรายการที่กดในเครื่องนี้แต่ยังส่งไม่ถึงระบบด้วย (กันการ์ดเด้งกลับมา)
+  const byStaff = o => /^pos-/.test(o.device || '');
+  // แยกออเดอร์ใหม่กับบิลรอคิดเงิน โดยนับรายการที่กดในเครื่องนี้แต่ยังส่งไม่ถึงระบบด้วย (กันการ์ดเด้งกลับมา)
   function setOrders(rows) {
     const last = {}; st.outbox.forEach(j => { if (j.t === 'order') last[j.id] = j.status });
     const state = o => last[o.id] === 'undo' ? 'accepted' : last[o.id] || o.status;
+    rows = rows.filter(o => !(o.status === 'new' && byStaff(o)));   // บิลของพนักงานที่ยังส่งไม่ครบขั้น
     st.orders = rows.filter(o => state(o) === 'new');
-    st.todo = rows.filter(o => state(o) === 'accepted');
+    st.todo = byTime([...rows, ...st.held.filter(h => !rows.some(o => o.id === h.id))].filter(o => state(o) === 'accepted'));
   }
   async function poll(force) {
     if (busy) { if (force) again = true; return }
@@ -81,6 +84,8 @@ const Sync = (() => {
       if (force || n % 6 === 0) {
         const s = await call('/rest/v1/shop_state?id=eq.1&select=ordering_open');
         if (s && s[0]) st.open = !!s[0].ordering_open;
+        // บิลที่ระบบเคยไม่รับ (เช่น ตอนปิดรับออเดอร์) ลองส่งใหม่เมื่อเปิดรับ
+        if (st.open) st.held.filter(h => h.local && !st.outbox.some(j => j.t === 'hold' && j.id === h.id)).forEach(h => st.outbox.push({t: 'hold', id: h.id}));
       }
       net = {ok: true, at: Date.now(), err: ''};
       if (st.menuMain == null) {   // เครื่องแรกที่เข้าสู่ระบบ (ยังไม่มีเมนูบนระบบ) เป็นเครื่องอัปเดตเมนู
@@ -125,6 +130,15 @@ const Sync = (() => {
             undo: ['accepted', {handled_at: null}],
           }[job.status];
           await call('/rest/v1/orders?id=eq.' + encodeURIComponent(job.id) + '&status=eq.' + from, {method: 'PATCH', body, prefer: 'return=minimal'});
+        } else if (job.t === 'hold') {
+          const h = st.held.find(x => x.id === job.id);
+          if (h) {
+            const {id, table_no, customer, note, items, device} = h;
+            try { await call('/rest/v1/orders', {method: 'POST', body: {id, table_no, customer, note, items, device}, prefer: 'return=minimal'}) }
+            catch (e) { if (e.status !== 409) throw e }   // 409 = ส่งถึงแล้วในรอบก่อน
+            await call('/rest/v1/orders?id=eq.' + encodeURIComponent(id) + '&status=eq.new', {method: 'PATCH', body: {status: 'accepted', handled_at: null}, prefer: 'return=minimal'});
+            st.held = st.held.filter(x => x.id !== id);
+          }
         } else if (job.t === 'items') {
           await call('/rest/v1/item_status?on_conflict=key', {method: 'POST', body: job.rows, prefer: 'resolution=merge-duplicates,return=minimal'});
         } else if (job.t === 'menu') {
@@ -137,7 +151,13 @@ const Sync = (() => {
           await call('/rest/v1/shop_state?id=eq.1', {method: 'PATCH', body: {ordering_open: job.open}, prefer: 'return=minimal'});
         }
       } catch (e) {
-        if (e.status && e.status >= 400 && e.status < 500 && e.status !== 401) { st.outbox.shift(); keep(); continue }  // ข้อมูลผิด ทิ้งไป ไม่ให้ค้างคิว
+        if (e.status && e.status >= 400 && e.status < 500 && e.status !== 401) {
+          if (job.t === 'hold') {   // ระบบไม่รับ: เก็บบิลไว้ในเครื่องนี้ ไม่ให้หาย (ถ้าปิดบิลไปแล้วก็ไม่ต้องเก็บ)
+            const h = st.held.find(x => x.id === job.id), later = st.outbox.filter(j => j.t === 'order' && j.id === job.id).pop();
+            if (h) h.local = true;
+            if (later && later.status === 'done') st.held = st.held.filter(x => x !== h);
+          }
+          st.outbox.shift(); keep(); continue }  // ข้อมูลผิด ทิ้งไป ไม่ให้ค้างคิว
         throw e;
       }
       st.outbox.shift(); keep();
@@ -185,9 +205,8 @@ const Sync = (() => {
   const who = o => (o.table_no ? 'โต๊ะ ' + o.table_no : '') + (o.customer ? (o.table_no ? ' · ' : '') + o.customer : '') || 'ไม่ระบุโต๊ะ';
   const ago = t => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60e3)); return m < 1 ? 'เมื่อกี้' : m < 60 ? m + ' นาทีที่แล้ว' : tm(new Date(t).getTime()) };
   function findLocal(it) {
-    return (it.code && S.products.find(p => p.code === it.code)) || prod(it.id) || S.products.find(p => p.code === it.id) || S.products.find(p => p.name === it.name);
+    return (it.code && S.products.find(p => p.code === it.code)) || (it.id && (prod(it.id) || S.products.find(p => p.code === it.id))) || S.products.find(p => p.name === it.name);
   }
-  const LATE_MS = 15 * 60e3;   // รอเกิน 15 นาที ขึ้นสีเตือน
   function orderCard(o) {
     const lines = (o.items || []).map(it => {
       const p = findLocal(it), rent = p ? isRent(p.cat) : !!it.rent;
@@ -198,17 +217,133 @@ const Sync = (() => {
       ${lines}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
       <div class="row2"><button class="btn ghost" data-ordrej="${esc(o.id)}">${rejArmed === o.id ? 'แตะอีกครั้งเพื่อยืนยัน' : 'ไม่รับ'}</button><button class="btn primary" data-ordok="${esc(o.id)}">รับออเดอร์</button></div></div>`;
   }
-  // การ์ดของออเดอร์ที่รับแล้ว: ให้พนักงานดูว่าต้องเตรียมอะไร ให้โต๊ะไหน
-  function todoCard(o) {
-    const at = new Date(o.created_at), old = at.toDateString() !== new Date().toDateString(), late = Date.now() - at > LATE_MS;
-    const when = old ? at.toLocaleDateString('th-TH', {day: 'numeric', month: 'short'}) + ' ' + tm(at.getTime()) : ago(o.created_at);
-    const lines = (o.items || []).map(it => {
-      const p = findLocal(it);
-      return `<div class="kv" style="font-size:16px"><span>${it.code ? `<b>${esc(it.code)}</b> ` : ''}${esc(it.name || (p && p.name) || '')}</span><b class="num">× ${Number(it.qty) || 1}</b></div>`;
-    }).join('');
-    return `<div class="panel stack" style="gap:8px"><div class="kv"><b style="font-size:18px">${esc(who(o))}</b><span class="${late ? 'tag late' : 'note'}">${when}</span></div>
-      ${lines}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
-      <button class="btn primary" data-orddone="${esc(o.id)}">เสร็จแล้ว</button></div>`;
+  /* ---------- บิลรอคิดเงิน ---------- */
+  const byTime = l => l.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  // รวมออเดอร์ของโต๊ะ/ชื่อเดียวกันในวันเดียวกันเป็นบิลเดียว
+  function bills() {
+    const m = new Map();
+    st.todo.forEach(o => {
+      const k = [o.table_no, o.customer].map(x => String(x || '').trim().toLowerCase()).join('|');
+      const key = (k === '|' ? o.id : k) + '|' + new Date(o.created_at).toDateString();
+      if (!m.has(key)) m.set(key, []); m.get(key).push(o);
+    });
+    return [...m.values()].map(orders => ({id: orders[0].id, who: who(orders[0]), at: orders[0].created_at, orders, lines: billLines(orders)}));
+  }
+  function billLines(orders) {
+    const out = [];
+    orders.forEach(o => (o.items || []).forEach(it => {
+      const extra = !!it.extra && byStaff(o), p = extra ? null : findLocal(it), qty = Math.max(1, Number(it.qty) || 1);   // ราคานอกเมนูเชื่อเฉพาะที่พนักงานคีย์
+      const price = extra ? Number(it.price) || 0 : p ? p.price || 0 : null, name = it.name || (p && p.name) || '';
+      const key = p ? p.id : name + '|' + price, same = out.find(l => l.key === key);
+      if (same) same.qty += qty; else out.push({key, p, extra, name, code: it.code || '', price, qty, rent: p ? isRent(p.cat) : !!it.rent});
+    }));
+    return out;
+  }
+  function billCard(b) {
+    const at = new Date(b.at), old = at.toDateString() !== new Date().toDateString();
+    const when = old ? at.toLocaleDateString('th-TH', {day: 'numeric', month: 'short'}) + ' ' + tm(at.getTime()) : ago(b.at);
+    const lines = b.lines.map(l => `<div class="kv" style="font-size:16px"><span>${l.code ? `<b>${esc(l.code)}</b> ` : ''}${esc(l.name)} <b class="num">× ${l.qty}</b>${l.price == null ? ' <span class="tag late">ไม่พบในเครื่องนี้</span>' : ''}</span><span class="num">${l.price == null ? '' : baht(l.price * l.qty)}</span></div>`).join('');
+    const total = b.lines.reduce((a, l) => a + (l.price || 0) * l.qty, 0), notes = b.orders.map(o => o.note).filter(Boolean);
+    return `<div class="panel stack" style="gap:8px"><div class="kv"><b style="font-size:18px">${esc(b.who)}</b><span class="${old ? 'tag late' : 'note'}">${when}</span></div>
+      ${b.orders.some(o => o.local) ? '<span class="note">บิลนี้เห็นเฉพาะเครื่องนี้ เพราะตอนนี้ปิดรับออเดอร์อยู่</span>' : ''}
+      ${lines}${notes.map(t => `<div class="warnbox">${esc(t)}</div>`).join('')}
+      <div class="kv big"><span>รวม${b.lines.some(l => l.rent) ? ' <small class="note">(ไม่รวมมัดจำ)</small>' : ''}</span><b class="num">${baht(total)}</b></div>
+      <div class="row2"><button class="btn ghost" data-billcancel="${esc(b.id)}">ยกเลิกบิล</button><button class="btn primary" data-billpay="${esc(b.id)}">คิดเงิน</button></div></div>`;
+  }
+  // เปิดบิลมาคิดเงิน: ของใส่ตะกร้า ชุดเช่าเปิดหน้าเช่าทีละชุด (ต้องจัดการชุดก่อน การรับเงินค่าของเป็นขั้นสุดท้าย)
+  function charge(id) {
+    const b = bills().find(x => x.id === id); if (!b) return;
+    if (cart.length || bill) { toast(bill ? `กำลังคิดเงิน ${bill.who} อยู่` : 'มีของค้างในตะกร้า จัดการก่อนนะ'); view = 'sell'; render(); return }
+    const miss = []; bill = {who: b.who, orders: b.orders, rents: [], miss, loaded: {}}; clearedCart = null;
+    b.lines.forEach(l => {
+      if (l.extra) { const pid = 'x' + uid(); cart.push({pid, extra: true, name: l.name, price: l.price, qty: l.qty}); bill.loaded[pid] = l.qty; return }
+      if (!l.p) { miss.push(`${l.name} × ${l.qty} (ไม่พบในเครื่องนี้)`); return }
+      if (l.rent) { if (l.p.stock > 0 && !busyElsewhere(l.p)) bill.rents.push(l.p.id); else miss.push(`${l.p.code || l.name} (ชุดไม่ว่าง)`); return }
+      const can = Math.min(l.qty, Math.max(0, l.p.stock));
+      if (can) { cart.push({pid: l.p.id, qty: can}); bill.loaded[l.p.id] = can }
+      if (can < l.qty) miss.push(`${l.name} × ${l.qty - can} (สต็อกไม่พอ)`);
+    });
+    view = 'sell'; render(); $('#main').scrollTop = 0;
+    if (bill.rents.length) openRent(); else if (cart.length) { pay = {method: 'cash', received: ''}; checkoutSheet() }
+  }
+  const missBox = () => bill && bill.miss.length ? `<div class="warnbox">ยังไม่ได้คิดเงิน: ${esc(bill.miss.join(', '))}</div>` : '';
+  function bar() {
+    if (!bill) return '';
+    const gone = !bill.orders.some(o => st.todo.some(x => x.id === o.id));
+    const rents = bill.rents.map(id => prod(id)).filter(Boolean).map(p => p.code || p.name).join(', ');
+    return `<div class="panel stack" style="gap:8px"><div class="kv" style="align-items:center"><span>กำลังคิดเงิน <b>${esc(bill.who)}</b></span><button class="btn ghost sm" data-act="billback">ยังไม่จ่าย เก็บไว้ก่อน</button></div>
+      ${gone ? '<div class="warnbox">บิลนี้ถูกปิดจากเครื่องอื่นแล้ว เช็กก่อนรับเงินซ้ำ</div>' : ''}${missBox()}
+      ${rents ? `<div class="kv" style="align-items:center"><span>ชุดเช่าในบิล: ${esc(rents)}</span><span style="display:flex;gap:6px"><button class="btn ghost sm" data-act="billnorent">ไม่เช่า</button><button class="btn primary sm" data-act="billrent">เช่าชุด</button></span></div>` : ''}</div>`;
+  }
+  function openRent() {
+    while (bill && bill.rents.length) {
+      const p = prod(bill.rents[0]);
+      if (!p || p.stock <= 0) { bill.rents.shift(); continue }
+      rentForm = {pid: p.id, qty: 1, method: 'cash', hours: S.rentHours, customer: bill.who, phone: ''};
+      rentSheet(); return true;
+    }
+    return false;
+  }
+  // เรียกหลังรับเงินค่าเช่าแต่ละชุด: คืน true ถ้าเปิดหน้าเช่าชุดถัดไปของบิลแล้ว
+  function nextRent(pid) {
+    if (!bill || !bill.rents.includes(pid)) return false;
+    bill.rents = bill.rents.filter(x => x !== pid);
+    if (openRent()) return true;
+    if (!cart.length) settle(); else render();
+    return false;
+  }
+  // เรียกหลังรับเงินค่าของในตะกร้า
+  function settle() { if (!bill) return; const b = bill; bill = null; lastDone = null; closeOrders(b.orders); render() }
+  function closeOrders(orders) {
+    orders.forEach(o => {
+      st.todo = st.todo.filter(x => x.id !== o.id);
+      if (st.held.some(h => h.id === o.id && h.local)) st.held = st.held.filter(h => h.id !== o.id);
+      else st.outbox.push({t: 'order', id: o.id, status: 'done', at: Date.now()});
+    });
+    keep(); poll(true);
+  }
+  function cancelBill(id) {
+    const b = bills().find(x => x.id === id); if (!b) return;
+    if (bill && bill.orders.some(o => b.orders.some(x => x.id === o.id))) { toast('กำลังคิดเงินบิลนี้อยู่'); return }
+    const d = lastDone = b; sub = 'todo';
+    setTimeout(() => { if (lastDone === d) { lastDone = null; if (view === 'orders' && !$('#layer').innerHTML) refresh() } }, 30e3);
+    closeOrders(b.orders); refresh();
+  }
+  function undoCancel() {
+    const b = lastDone; if (!b) return; lastDone = null;
+    b.orders.forEach(o => {
+      st.todo = byTime([...st.todo.filter(x => x.id !== o.id), o]);
+      if (o.local) st.held.push(o); else st.outbox.push({t: 'order', id: o.id, status: 'undo', at: Date.now()});
+    });
+    keep(); poll(true); refresh();
+  }
+  // เก็บบิลไว้ก่อน: ของที่เพิ่มระหว่างคิดเงินจะต่อเข้าบิลเดิม
+  function back() {
+    if (!bill) return;
+    const o = bill.orders[0], more = cart.map(c => ({...c, qty: c.qty - (bill.loaded[c.pid] || 0)})).filter(c => c.qty > 0);
+    if (more.length) saveHeld(more, o.table_no, o.customer, '');
+    toast(more.length ? 'เพิ่มรายการใหม่ลงบิลแล้ว' : 'เก็บบิลไว้แล้ว ยังไม่จ่าย');
+    bill = null; cart = []; view = 'orders'; sub = 'todo'; render();
+  }
+  function saveHeld(list, table, customer, note) {
+    const id = crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));   // iOS เก่ากว่า 15.4
+    const items = list.map(c => { const p = cartItem(c); return c.extra ? {id: '', code: '', name: p.name, price: p.price, qty: c.qty, extra: true} : {id: p.id, code: p.code || '', name: p.name, price: p.price, qty: c.qty, rent: false} });
+    const o = {id, created_at: new Date().toISOString(), table_no: table || '', customer: customer || '', note, items, device: 'pos-' + id.slice(0, 8), status: 'accepted', handled_at: null};
+    st.held.push(o); st.todo = byTime([...st.todo, o]); queue({t: 'hold', id});
+  }
+  function holdSheet() {
+    const open = bills().filter(b => b.orders[0].table_no || b.orders[0].customer);
+    openSheet(head('เก็บเป็นบิลรอคิดเงิน', `${cartCount()} ชิ้น · ${baht(cartTotal())}`) + `<div class="stack">
+      <label class="f">โต๊ะ<input id="htable" maxlength="20" autocomplete="off"></label>
+      <label class="f">ชื่อลูกค้า<input id="hname" maxlength="40" autocomplete="off"></label>
+      <label class="f">หมายเหตุ (ถ้ามี)<input id="hnote" maxlength="200" autocomplete="off"></label>
+      <button class="btn primary block" data-act="holdsave">เก็บบิล ยังไม่จ่าย</button>
+      ${open.length ? `<span class="note">หรือเพิ่มในบิลที่เปิดอยู่</span><div class="quick">${open.map(b => `<button data-holdto="${esc(b.id)}">${esc(b.who)}</button>`).join('')}</div>` : ''}</div>`);
+  }
+  function hold(table, customer, note) {
+    if (!cart.length) return;
+    saveHeld(cart, table, customer, note); cart = []; closeSheet(); render();
+    toast(`เก็บบิล ${who({table_no: table, customer})} แล้ว ดูที่ ออเดอร์ → รอคิดเงิน`);
   }
   function statusLine() {
     const on = net.ok === true, age = net.at ? Math.round((Date.now() - net.at) / 1000) : null;
@@ -217,54 +352,24 @@ const Sync = (() => {
   }
   function renderOrders() {
     if (!active()) return `<div class="panel"><div class="empty">ยังไม่ได้เข้าสู่ระบบออนไลน์ ไปที่ ตั้งค่า → ระบบออนไลน์</div></div>`;
+    const list = bills();
     const tab = sub || (!st.orders.length && st.todo.length ? 'todo' : 'new');
-    const seg = `<div class="seg" style="margin-bottom:14px">${[['new', 'ออเดอร์ใหม่', st.orders], ['todo', 'รอจัดการ', st.todo]].map(([k, name, l]) => `<button data-ordsub="${k}" aria-pressed="${tab === k}">${name}${l.length ? ` <b class="num">(${l.length})</b>` : ''}</button>`).join('')}</div>`;
+    const seg = `<div class="seg" style="margin-bottom:14px">${[['new', 'ออเดอร์ใหม่', st.orders], ['todo', 'รอคิดเงิน', list]].map(([k, name, l]) => `<button data-ordsub="${k}" aria-pressed="${tab === k}">${name}${l.length ? ` <b class="num">(${l.length})</b>` : ''}</button>`).join('')}</div>`;
     if (tab === 'todo') return `${seg}
       ${net.ok === true ? '' : `<div class="panel">${statusLine()}</div>`}
-      ${lastDone ? `<div class="panel kv" style="align-items:center"><span>เสร็จแล้ว: ${esc(who(lastDone))}</span><button class="btn ghost sm" data-act="ordundo">เอาคืน</button></div>` : ''}
-      ${st.todo.length ? st.todo.map(todoCard).join('') : '<div class="panel"><div class="empty">ไม่มีออเดอร์รอจัดการ</div></div>'}`;
+      ${lastDone ? `<div class="panel kv" style="align-items:center"><span>ยกเลิกบิลแล้ว: ${esc(lastDone.who)}</span><button class="btn ghost sm" data-act="ordundo">เอาคืน</button></div>` : ''}
+      ${list.length ? list.map(billCard).join('') : '<div class="panel"><div class="empty">ไม่มีบิลรอคิดเงิน</div></div>'}`;
     return `${seg}<div class="panel stack" style="gap:8px">${statusLine()}
       <div class="kv" style="align-items:center"><span>รับออเดอร์จากเมนูลูกค้า</span><button class="btn ${st.open !== false ? 'primary' : 'ghost'} sm" data-act="syncopen">${st.open !== false ? 'เปิดรับอยู่' : 'ปิดรับอยู่'}</button></div>
       <p class="note" style="margin:0">ออเดอร์ใหม่จะมีเสียงเตือนเฉพาะตอนเปิดแอปนี้ค้างไว้ ถ้าปิดจอหรือสลับแอป จะไม่มีเสียง</p></div>
       ${st.orders.length ? st.orders.map(orderCard).join('') : '<div class="panel"><div class="empty">ยังไม่มีออเดอร์ใหม่</div></div>'}`;
   }
-  const byTime = l => l.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  function done(id) {
-    const o = st.todo.find(x => x.id === id); if (!o) return;
-    lastDone = o; setTimeout(() => { if (lastDone === o) { lastDone = null; if (view === 'orders' && !$('#layer').innerHTML) refresh() } }, 30e3); st.todo = st.todo.filter(x => x.id !== id); sub = 'todo'; keep();
-    queue({t: 'order', id, status: 'done', at: Date.now()}); refresh();
-  }
-  function undoDone() {
-    const o = lastDone; if (!o) return;
-    lastDone = null; st.todo = byTime([...st.todo.filter(x => x.id !== o.id), o]); keep();
-    queue({t: 'order', id: o.id, status: 'undo', at: Date.now()}); refresh();
-  }
-  let rentQueue = [];
+  // รับออเดอร์ = เก็บเป็นบิลรอคิดเงิน ยังไม่ใส่ตะกร้า
   function accept(id) {
     const o = st.orders.find(x => x.id === id); if (!o) return;
-    let added = 0; const miss = []; rentQueue = [];
-    (o.items || []).forEach(it => {
-      const p = findLocal(it), q = Math.max(1, Number(it.qty) || 1);
-      if (!p) { miss.push(it.code || it.name); return }
-      if (isRent(p.cat)) { if (p.stock > 0 && !busyElsewhere(p)) rentQueue.push(p.id); else miss.push(p.code || p.name); return }
-      const c = cart.find(x => x.pid === p.id), have = c ? c.qty : 0, can = Math.max(0, Math.min(q, p.stock - have));
-      if (can) { if (c) c.qty += can; else cart.push({pid: p.id, qty: can}); added += can }
-      if (can < q) miss.push(p.name);
-    });
-    st.orders = st.orders.filter(x => x.id !== id); st.todo = byTime([...st.todo.filter(x => x.id !== id), o]); keep();
+    st.orders = st.orders.filter(x => x.id !== id); st.todo = byTime([...st.todo.filter(x => x.id !== id), o]); sub = ''; keep();
     queue({t: 'order', id, status: 'accepted', at: Date.now()});
-    rentWho = who(o);
-    view = 'sell'; render();
-    toast((added ? `ใส่ตะกร้าแล้ว ${added} ชิ้น` : 'รับออเดอร์แล้ว') + (miss.length ? ` · ไม่ว่าง/ไม่พบ: ${miss.join(', ')}` : ''));
-    nextRent();
-  }
-  let rentWho = '';
-  // เปิดหน้าเช่าชุดทีละชุดจากออเดอร์ (เรียกซ้ำหลังรับเงินค่าเช่าแต่ละชุด)
-  function nextRent() {
-    const pid = rentQueue.shift(); if (!pid) return false;
-    const p = prod(pid); if (!p || p.stock <= 0) return nextRent();
-    rentForm = {pid, qty: 1, method: 'cash', hours: S.rentHours, customer: rentWho, phone: ''};
-    rentSheet(); return true;
+    refresh(); toast(`รับแล้ว ${who(o)} อยู่ในรอคิดเงิน`);
   }
   function reject(id) {
     if (rejArmed !== id) { rejArmed = id; refresh(); setTimeout(() => { if (rejArmed === id) { rejArmed = ''; if (view === 'orders') refresh() } }, 4000); return }
@@ -296,7 +401,9 @@ const Sync = (() => {
 
   function click(d) {
     if (d.ordok) { accept(d.ordok); return true }
-    if (d.orddone) { done(d.orddone); return true }
+    if (d.billpay) { charge(d.billpay); return true }
+    if (d.billcancel) { cancelBill(d.billcancel); return true }
+    if (d.holdto) { const b = bills().find(x => x.id === d.holdto), o = b && b.orders[0]; if (o) hold(o.table_no, o.customer, ($('#hnote')?.value || '').trim()); return true }
     if (d.ordsub) { sub = d.ordsub; lastDone = null; render(); $('#main').scrollTop = 0; return true }
     if (d.ordrej) { reject(d.ordrej); return true }
     switch (d.act) {
@@ -309,8 +416,18 @@ const Sync = (() => {
         return true;
       }
       case 'syncmenu': st.menuMain = !st.menuMain; keep(); render(); if (st.menuMain) { st.menuHash = ''; menuTouch(0); toast('เครื่องนี้จะอัปเดตเมนูลูกค้า') } return true;
-      case 'ordundo': undoDone(); return true;
-      case 'synclogout': st.session = null; st.orders = []; st.todo = []; lastDone = null; sub = ''; keep(); render(); toast('ออกจากระบบแล้ว'); return true;
+      case 'ordundo': undoCancel(); return true;
+      case 'billback': back(); return true;
+      case 'billrent': openRent(); return true;
+      case 'billnorent': if (bill) { bill.rents = []; render() } return true;
+      case 'checkout': return !!bill && openRent();   // ยังมีชุดเช่าในบิล ให้จัดการชุดก่อน
+      case 'hold': holdSheet(); return true;
+      case 'holdsave': {
+        const v = q => ($(q)?.value || '').trim(), t = v('#htable'), c = v('#hname');
+        if (!t && !c) { toast('ใส่โต๊ะหรือชื่อลูกค้า'); return true }
+        hold(t, c, v('#hnote')); return true;
+      }
+      case 'synclogout': st.session = null; st.orders = []; st.todo = []; bill = null; lastDone = null; sub = ''; keep(); render(); toast('ออกจากระบบแล้ว'); return true;
       case 'syncon': st.on = !enabled(); keep(); if (!enabled() && view === 'orders') view = 'sell'; render(); if (enabled()) poll(true); return true;
       case 'syncopen': st.open = st.open === false; keep(); queue({t: 'open', open: st.open}); refresh(); toast(st.open ? 'เปิดรับออเดอร์จากเมนูแล้ว' : 'ปิดรับออเดอร์จากเมนูแล้ว'); return true;
     }
@@ -326,9 +443,10 @@ const Sync = (() => {
   }
 
   return {
-    active, panel, click, init, costume, goods, menuTouch, busyElsewhere, renderOrders, nextRent,
+    active, panel, click, init, costume, goods, menuTouch, busyElsewhere, renderOrders, nextRent, settle, bar, missBox,
+    billWho: () => bill ? bill.who : '',
     showTab: () => active(),
     count: () => active() ? st.orders.length : 0,
-    todoCount: () => active() ? st.todo.length : 0,
+    todoCount: () => active() ? bills().length : 0,
   };
 })();
