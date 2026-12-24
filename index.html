@@ -284,6 +284,10 @@ label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10
 <script src="sync-config.js"></script>
 <script src="sync.js"></script>
 <script>
+/* ช่วงอัปเดต เครื่องอาจได้หน้าใหม่คู่กับ sync.js เก่าที่ค้างในแคช: เติมฟังก์ชันที่ยังไม่มีให้แอปเปิดและขายได้ แล้วค่อยได้ไฟล์ใหม่ครบเมื่ออัปเดตเสร็จ */
+['bar','missBox','billWho','settle','todoCount'].forEach(k=>{if(!Sync[k])Sync[k]=()=>''});
+</script>
+<script>
 const defaultCats=()=>[
   {id:'prod', name:'ผลผลิตจากสวน', color:'var(--c-prod)'},
   {id:'gift', name:'ของฝาก',       color:'var(--c-gift)'},
