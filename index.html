@@ -211,6 +211,9 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .seg button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .sortrow{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:10px;font-size:14px;color:var(--muted)}
+.sellbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.sellbar .sortrow{margin:0}
+.sellbar .btn{white-space:nowrap;font-size:14px}
 .sortrow select{font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px}
 label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;color:var(--ink);width:100%}
 .quick{display:flex;gap:6px;flex-wrap:wrap}
@@ -418,11 +421,18 @@ function cartHTML(){
   + `<div class="total"><span>รวม ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></div>
      <button class="btn primary block" data-act="checkout">คิดเงิน</button>`;
 }
+/* ล้างตะกร้า: กดครั้งเดียวล้างเลย แล้วปุ่มเดิมกลายเป็น "เอาคืน" จนกว่าจะใส่ของใหม่ */
+let clearedCart=null;
+function clearBtn(){
+  if(cart.length)clearedCart=null;
+  return clearedCart?'<button class="btn ghost sm" data-act="undoclear">↩ เอาตะกร้าคืน</button>'
+    :`<button class="btn ghost sm" data-act="clearcart" ${cart.length?'':'disabled'}>ล้างตะกร้า</button>`;
+}
 function renderSell(){
   const list=sorted(S.products);
   const chips=[['all','ทั้งหมด','var(--ink)'],...Object.entries(CATS).map(([k,c])=>[k,c.name,c.color])];
   return `<div class="sell"><div>
-    ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}${sortBox()}
+    ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}<div class="sellbar">${clearBtn()}${sortBox()}</div>
     <div class="chips" role="group" aria-label="หมวดสินค้า">${chips.map(([k,n,c])=>`<button class="chip" data-filter="${k}" aria-pressed="${filter===k}">${k!=='all'?`<span class="dot" style="background:${c}"></span>`:''}${n}</button>`).join('')}</div>
     <div class="grid">${list.map(p=>{
       const inCart=cart.find(c=>c.pid===p.id)?.qty||0;
@@ -830,6 +840,8 @@ document.addEventListener('click',e=>{
   if(d.return){const r=S.rentals.find(x=>x.id===d.return);retForm={id:r.id,deduct:'',method:r.method==='pp'?'pp':'cash'};returnSheet();return}
   switch(d.act){
     case 'opencart': openCart(); break;
+    case 'clearcart': {const old=cart;cart=[];clearedCart=old;render();toast('ล้างตะกร้าแล้ว');break}
+    case 'undoclear': cart=(clearedCart||[]).filter(c=>prod(c.pid)?.stock>0).map(c=>({...c,qty:Math.min(c.qty,prod(c.pid).stock)}));clearedCart=null;render();break;
     case 'newprod': edForm={cat:filter!=='all'?filter:S.cats[0].id,name:'',price:'',stock:'',deposit:'',code:'',img:''};delArmed=false;editSheet();break;
     case 'rmimg': keepEd();edForm.img='';editSheet();break;
     case 'saveprod': {
