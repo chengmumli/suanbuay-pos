@@ -114,6 +114,10 @@ label.btn,a.btn{text-decoration:none;color:inherit;display:block;text-align:cent
 .chiptog:disabled{opacity:.6}
 .catrow input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;font-size:16px;color:var(--ink);width:100%}
 .btn.sm{padding:8px 12px;font-weight:500}
+.catrow.moved{background:var(--plum-soft);border-radius:10px;box-shadow:0 0 0 6px var(--plum-soft)}
+.catmove{display:flex;gap:6px;margin-left:auto}
+.catmove button{width:44px;height:40px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;line-height:1;color:var(--ink)}
+.catmove button:disabled{opacity:.3}
 .alert{position:fixed;z-index:25;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 74px);max-width:520px;margin:0 auto;background:var(--warn);color:var(--on-warn);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgb(0 0 0 / .25)}
 .alert .msg{flex:1;min-width:0;font-size:14px;line-height:1.35}
 .alert .msg b{display:block;font-size:15px}
@@ -582,7 +586,7 @@ function renderSet(){
     <button class="btn primary" data-act="saverh">บันทึกเวลาเช่า</button></div>
   <div class="panel stack"><h2>หมวดสินค้า</h2>
     <p class="note" style="margin:0">มี ${S.cats.length} หมวด: ${S.cats.map(c=>esc(c.name)).join(', ')}</p>
-    <button class="btn primary" data-act="cats">จัดการหมวด (เพิ่ม แก้ชื่อ ลบ)</button></div>
+    <button class="btn primary" data-act="cats">จัดการหมวด (เพิ่ม แก้ชื่อ ลบ สลับลำดับ)</button></div>
   <div class="panel stack"><h2>เมนูลูกค้า (สแกน QR)</h2>
     <p class="note" style="margin:0">ลูกค้าสแกน QR ที่โต๊ะ ดูรูป ราคา แล้วเลือกรายการโชว์พนักงาน เมนูใช้สินค้า ราคา และรูปจากแอปนี้ ลิงก์ที่ลูกค้าเห็นคือ suanbuay-ulong.pages.dev/menu/</p>
     <a class="btn ghost" href="https://suanbuay-ulong.pages.dev/menu/" target="_blank" rel="noopener">เปิดดูหน้าเมนู</a>
@@ -674,11 +678,11 @@ function editSheet(){
 }
 let catDel=null;
 function catSheet(){
-  openSheet(head('หมวดสินค้า','แก้ชื่อแล้วกดบันทึก เปิด "เช่า" สำหรับหมวดที่เก็บมัดจำ')+`<div class="stack">
-    ${S.cats.map(c=>{const n=S.products.filter(p=>p.cat===c.id).length,rent=isRent(c.id);return `<div class="catrow catrow2"><span class="dot" style="background:${c.color}"></span>
+  openSheet(head('หมวดสินค้า','แตะ ↑ ↓ เพื่อสลับลำดับ แก้ชื่อแล้วกดบันทึก เปิด "เช่า" สำหรับหมวดที่เก็บมัดจำ')+`<div class="stack">
+    ${S.cats.map((c,i)=>{const n=S.products.filter(p=>p.cat===c.id).length,rent=isRent(c.id);return `<div class="catrow catrow2"><span class="dot" style="background:${c.color}"></span>
       <input id="cat-${c.id}" value="${esc(c.name)}" aria-label="ชื่อหมวด" autocomplete="off">
       <button class="btn ghost sm" data-delcat="${c.id}" ${S.cats.length<=1?'disabled':''}>ลบ</button>
-      <div class="catmeta"><span class="note">${n} รายการ</span><button class="chiptog" data-catrent="${c.id}" aria-pressed="${rent}" ${c.id==='rent'?'disabled':''}>${rent?'✓ ':''}หมวดเช่า (มีมัดจำ)</button></div></div>`}).join('')}
+      <div class="catmeta"><span class="note">${n} รายการ</span><button class="chiptog" data-catrent="${c.id}" aria-pressed="${rent}" ${c.id==='rent'?'disabled':''}>${rent?'✓ ':''}หมวดเช่า (มีมัดจำ)</button><span class="catmove"><button data-catup="${c.id}" aria-label="เลื่อน ${esc(c.name)} ขึ้น" ${i?'':'disabled'}>↑</button><button data-catdown="${c.id}" aria-label="เลื่อน ${esc(c.name)} ลง" ${i<S.cats.length-1?'':'disabled'}>↓</button></span></div></div>`}).join('')}
     <button class="btn ghost" data-act="addcat">+ เพิ่มหมวด</button>
     <button class="btn primary block" data-act="savecats">บันทึก</button></div>`);
 }
@@ -690,6 +694,19 @@ function delCatSheet(){
     <button class="btn primary block" data-act="catmovedel" ${catDel.to?'':'disabled'}>ย้ายสินค้าแล้วลบหมวด</button>
     <button class="btn ghost block" data-act="catwipe">${catDel.armed?`แตะอีกครั้งเพื่อยืนยัน ลบสินค้า ${ps.length} รายการ`:'ลบหมวดพร้อมสินค้าทั้งหมด'}</button>
     <button class="btn ghost block" data-act="cats">กลับ</button></div>`);
+}
+// เลื่อนหมวดขึ้น/ลง 1 ช่อง: ลำดับใน S.cats ใช้ทั้งหน้าขาย สต็อก สรุป และเมนูลูกค้า
+function moveCat(id,by){
+  keepCatNames();
+  const i=S.cats.findIndex(c=>c.id===id),j=i+by;if(i<0||j<0||j>=S.cats.length)return;
+  const btn=k=>document.querySelector(`[data-cat${k>0?'down':'up'}="${id}"]`);
+  [S.cats[i],S.cats[j]]=[S.cats[j],S.cats[i]];
+  const sc=$('.sheet').scrollTop;
+  save();render();catSheet();
+  // คงตำแหน่งเลื่อนจอไว้ และไฮไลต์หมวดที่เพิ่งย้าย
+  $('.sheet').scrollTop=sc;
+  const b=btn(by);(b.disabled?btn(-by):b).focus({preventScroll:true});
+  const row=b.closest('.catrow');row.classList.add('moved');row.scrollIntoView({block:'nearest'});
 }
 function dropCat(id){S.cats=S.cats.filter(c=>c.id!==id);if(filter===id)filter="all";save();render();catSheet()}
 function keepCatNames(){(S.cats||[]).forEach(c=>{const el=document.getElementById('cat-'+c.id);if(el&&el.value.trim())c.name=el.value.trim()})}
@@ -861,6 +878,8 @@ document.addEventListener('click',e=>{
     if(!S.products.some(p=>p.cat===d.delcat)){dropCat(d.delcat);toast('ลบหมวดแล้ว');return}
     catDel={id:d.delcat,to:'',armed:false};delCatSheet();return}
   if(d.catrent){keepCatNames();const c=S.cats.find(x=>x.id===d.catrent);if(c&&c.id!=='rent'){c.rent=!c.rent;save();syncCats();render();catSheet()}return}
+  if(d.catup){moveCat(d.catup,-1);return}
+  if(d.catdown){moveCat(d.catdown,1);return}
   if(d.catmove){catDel.to=d.catmove;catDel.armed=false;delCatSheet();return}
   if(d.edit){edForm={...prod(d.edit)};delArmed=false;editSheet();return}
   if(d.ecat){keepEd();edForm.cat=d.ecat;editSheet();return}
