@@ -1,5 +1,7 @@
 /* ระบบออนไลน์ของ POS (ขั้นที่ 1)
-   - รับออเดอร์ที่ลูกค้าส่งจากหน้าเมนู (แท็บ "ออเดอร์")
+   - รับออเดอร์ที่ลูกค้าส่งจากหน้าเมนู (แท็บ "ออเดอร์" → ออเดอร์ใหม่)
+   - ออเดอร์ที่รับแล้วแต่ยังไม่เสร็จ พนักงานทุกเครื่องเห็นเหมือนกัน (แท็บ "ออเดอร์" → รอจัดการ)
+     ในฐานข้อมูล: status = accepted และ handled_at ว่าง = รอจัดการ, มี handled_at = เสร็จแล้ว
    - ส่งสถานะชุดเช่า (เช่าอยู่/ว่าง) ขึ้นไปให้หน้าเมนูโชว์ "ไม่ว่าง" และกันเช่าซ้อนข้ามเครื่อง
    ถ้าไม่ได้ตั้งค่า sync-config.js หรือปิดสวิตช์ในหน้าตั้งค่า แอปทำงานแบบเดิมทุกอย่าง (ข้อมูลยังอยู่ในเครื่อง)
    ใช้ตัวแปรจากสคริปต์หลักใน index.html: S, prod, isRent, cart, view, render, renderTabs, toast, beep, esc, baht, tm, openSheet ฯลฯ */
@@ -12,10 +14,10 @@ const Sync = (() => {
 
   let st = {};
   try { st = JSON.parse(localStorage.getItem(LK) || '{}') || {} } catch (e) { st = {} }
-  st.outbox = st.outbox || []; st.remote = st.remote || {}; st.orders = st.orders || []; st.seen = st.seen || [];
+  st.outbox = st.outbox || []; st.remote = st.remote || {}; st.orders = st.orders || []; st.todo = st.todo || []; st.seen = st.seen || [];
   const keep = () => { try { localStorage.setItem(LK, JSON.stringify(st)) } catch (e) {} };
 
-  let net = {ok: null, at: 0, err: ''}, busy = false, again = false, n = 0, lastNag = 0, loginBusy = false, rejArmed = '';
+  let net = {ok: null, at: 0, err: ''}, busy = false, again = false, n = 0, lastNag = 0, loginBusy = false, rejArmed = '', sub = '', lastDone = null;
 
   const configured = () => !!(BASE && KEY);
   const enabled = () => configured() && st.on !== false;           // สวิตช์ในเครื่องนี้
@@ -55,15 +57,23 @@ const Sync = (() => {
   }
 
   /* ---------- วนเช็กทุก 5 วินาที ---------- */
+  const snap = () => JSON.stringify([st.orders.map(o => o.id), st.todo.map(o => o.id), st.open]);
+  // แยกออเดอร์ใหม่กับรอจัดการ โดยนับรายการที่กดในเครื่องนี้แต่ยังส่งไม่ถึงระบบด้วย (กันการ์ดเด้งกลับมา)
+  function setOrders(rows) {
+    const last = {}; st.outbox.forEach(j => { if (j.t === 'order') last[j.id] = j.status });
+    const state = o => last[o.id] === 'undo' ? 'accepted' : last[o.id] || o.status;
+    st.orders = rows.filter(o => state(o) === 'new');
+    st.todo = rows.filter(o => state(o) === 'accepted');
+  }
   async function poll(force) {
     if (busy) { if (force) again = true; return }
     if (!active() || (!force && document.hidden)) return;
     busy = true;
-    const before = JSON.stringify([st.orders.map(o => o.id), st.open]);
+    const before = snap();
     try {
       await flush();
-      const orders = await call('/rest/v1/orders?status=eq.new&order=created_at.asc&select=*');
-      if (Array.isArray(orders)) st.orders = orders;
+      const orders = await call('/rest/v1/orders?or=(status.eq.new,and(status.eq.accepted,handled_at.is.null))&order=created_at.asc&select=*');
+      if (Array.isArray(orders)) setOrders(orders);
       if (force || n % 3 === 0) {
         const rows = await call('/rest/v1/costume_status?select=code,is_out,rental_id,updated_at&order=updated_at.asc' + (st.since ? '&updated_at=gt.' + encodeURIComponent(st.since) : ''));
         (rows || []).forEach(r => { st.remote[r.code] = {out: r.is_out, rental: r.rental_id, at: r.updated_at}; st.since = r.updated_at });
@@ -93,7 +103,7 @@ const Sync = (() => {
     else if (st.unseen && st.orders.length && Date.now() - lastNag > 60e3) { lastNag = Date.now(); beep() }  // เตือนซ้ำทุก 1 นาทีจนกว่าจะเปิดดู
     if (!st.orders.length) st.unseen = false;
     keep();
-    const changed = before !== JSON.stringify([st.orders.map(o => o.id), st.open]);
+    const changed = before !== snap();
     const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!$('#layer').innerHTML && !typing && (changed || view === 'orders')) refresh(); else renderTabs();
   }
@@ -106,7 +116,15 @@ const Sync = (() => {
           const res = await call('/rest/v1/rpc/set_costume', {method: 'POST', body: {p_code: job.code, p_out: job.out, p_rental: job.rental}});
           if (res === 'conflict') toast(`ชุด ${job.code} ถูกเช่าจากเครื่องอื่นอยู่แล้ว ตรวจสอบชุดอีกครั้ง`);
         } else if (job.t === 'order') {
-          await call('/rest/v1/orders?id=eq.' + encodeURIComponent(job.id), {method: 'PATCH', body: {status: job.status, handled_at: new Date(job.at).toISOString()}, prefer: 'return=minimal'});
+          // เช็กสถานะเดิมด้วย กันเครื่องที่ข้อมูลเก่ามาทับออเดอร์ที่เครื่องอื่นจัดการไปแล้ว
+          const at = new Date(job.at).toISOString();
+          const [from, body] = {
+            accepted: ['new', {status: 'accepted', handled_at: null}],
+            rejected: ['new', {status: 'rejected', handled_at: at}],
+            done: ['accepted', {handled_at: at}],
+            undo: ['accepted', {handled_at: null}],
+          }[job.status];
+          await call('/rest/v1/orders?id=eq.' + encodeURIComponent(job.id) + '&status=eq.' + from, {method: 'PATCH', body, prefer: 'return=minimal'});
         } else if (job.t === 'items') {
           await call('/rest/v1/item_status?on_conflict=key', {method: 'POST', body: job.rows, prefer: 'resolution=merge-duplicates,return=minimal'});
         } else if (job.t === 'menu') {
@@ -169,6 +187,7 @@ const Sync = (() => {
   function findLocal(it) {
     return (it.code && S.products.find(p => p.code === it.code)) || prod(it.id) || S.products.find(p => p.code === it.id) || S.products.find(p => p.name === it.name);
   }
+  const LATE_MS = 15 * 60e3;   // รอเกิน 15 นาที ขึ้นสีเตือน
   function orderCard(o) {
     const lines = (o.items || []).map(it => {
       const p = findLocal(it), rent = p ? isRent(p.cat) : !!it.rent;
@@ -179,6 +198,18 @@ const Sync = (() => {
       ${lines}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
       <div class="row2"><button class="btn ghost" data-ordrej="${esc(o.id)}">${rejArmed === o.id ? 'แตะอีกครั้งเพื่อยืนยัน' : 'ไม่รับ'}</button><button class="btn primary" data-ordok="${esc(o.id)}">รับออเดอร์</button></div></div>`;
   }
+  // การ์ดของออเดอร์ที่รับแล้ว: ให้พนักงานดูว่าต้องเตรียมอะไร ให้โต๊ะไหน
+  function todoCard(o) {
+    const at = new Date(o.created_at), old = at.toDateString() !== new Date().toDateString(), late = Date.now() - at > LATE_MS;
+    const when = old ? at.toLocaleDateString('th-TH', {day: 'numeric', month: 'short'}) + ' ' + tm(at.getTime()) : ago(o.created_at);
+    const lines = (o.items || []).map(it => {
+      const p = findLocal(it);
+      return `<div class="kv" style="font-size:16px"><span>${it.code ? `<b>${esc(it.code)}</b> ` : ''}${esc(it.name || (p && p.name) || '')}</span><b class="num">× ${Number(it.qty) || 1}</b></div>`;
+    }).join('');
+    return `<div class="panel stack" style="gap:8px"><div class="kv"><b style="font-size:18px">${esc(who(o))}</b><span class="${late ? 'tag late' : 'note'}">${when}</span></div>
+      ${lines}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
+      <button class="btn primary" data-orddone="${esc(o.id)}">เสร็จแล้ว</button></div>`;
+  }
   function statusLine() {
     const on = net.ok === true, age = net.at ? Math.round((Date.now() - net.at) / 1000) : null;
     const txt = st.outbox.length ? `รอส่ง ${st.outbox.length} รายการ` : '';
@@ -186,10 +217,27 @@ const Sync = (() => {
   }
   function renderOrders() {
     if (!active()) return `<div class="panel"><div class="empty">ยังไม่ได้เข้าสู่ระบบออนไลน์ ไปที่ ตั้งค่า → ระบบออนไลน์</div></div>`;
-    return `<div class="panel stack" style="gap:8px">${statusLine()}
+    const tab = sub || (!st.orders.length && st.todo.length ? 'todo' : 'new');
+    const seg = `<div class="seg" style="margin-bottom:14px">${[['new', 'ออเดอร์ใหม่', st.orders], ['todo', 'รอจัดการ', st.todo]].map(([k, name, l]) => `<button data-ordsub="${k}" aria-pressed="${tab === k}">${name}${l.length ? ` <b class="num">(${l.length})</b>` : ''}</button>`).join('')}</div>`;
+    if (tab === 'todo') return `${seg}
+      ${net.ok === true ? '' : `<div class="panel">${statusLine()}</div>`}
+      ${lastDone ? `<div class="panel kv" style="align-items:center"><span>เสร็จแล้ว: ${esc(who(lastDone))}</span><button class="btn ghost sm" data-act="ordundo">เอาคืน</button></div>` : ''}
+      ${st.todo.length ? st.todo.map(todoCard).join('') : '<div class="panel"><div class="empty">ไม่มีออเดอร์รอจัดการ</div></div>'}`;
+    return `${seg}<div class="panel stack" style="gap:8px">${statusLine()}
       <div class="kv" style="align-items:center"><span>รับออเดอร์จากเมนูลูกค้า</span><button class="btn ${st.open !== false ? 'primary' : 'ghost'} sm" data-act="syncopen">${st.open !== false ? 'เปิดรับอยู่' : 'ปิดรับอยู่'}</button></div>
       <p class="note" style="margin:0">ออเดอร์ใหม่จะมีเสียงเตือนเฉพาะตอนเปิดแอปนี้ค้างไว้ ถ้าปิดจอหรือสลับแอป จะไม่มีเสียง</p></div>
       ${st.orders.length ? st.orders.map(orderCard).join('') : '<div class="panel"><div class="empty">ยังไม่มีออเดอร์ใหม่</div></div>'}`;
+  }
+  const byTime = l => l.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  function done(id) {
+    const o = st.todo.find(x => x.id === id); if (!o) return;
+    lastDone = o; setTimeout(() => { if (lastDone === o) { lastDone = null; if (view === 'orders' && !$('#layer').innerHTML) refresh() } }, 30e3); st.todo = st.todo.filter(x => x.id !== id); sub = 'todo'; keep();
+    queue({t: 'order', id, status: 'done', at: Date.now()}); refresh();
+  }
+  function undoDone() {
+    const o = lastDone; if (!o) return;
+    lastDone = null; st.todo = byTime([...st.todo.filter(x => x.id !== o.id), o]); keep();
+    queue({t: 'order', id: o.id, status: 'undo', at: Date.now()}); refresh();
   }
   let rentQueue = [];
   function accept(id) {
@@ -203,7 +251,7 @@ const Sync = (() => {
       if (can) { if (c) c.qty += can; else cart.push({pid: p.id, qty: can}); added += can }
       if (can < q) miss.push(p.name);
     });
-    st.orders = st.orders.filter(x => x.id !== id); keep();
+    st.orders = st.orders.filter(x => x.id !== id); st.todo = byTime([...st.todo.filter(x => x.id !== id), o]); keep();
     queue({t: 'order', id, status: 'accepted', at: Date.now()});
     rentWho = who(o);
     view = 'sell'; render();
@@ -248,6 +296,8 @@ const Sync = (() => {
 
   function click(d) {
     if (d.ordok) { accept(d.ordok); return true }
+    if (d.orddone) { done(d.orddone); return true }
+    if (d.ordsub) { sub = d.ordsub; lastDone = null; render(); $('#main').scrollTop = 0; return true }
     if (d.ordrej) { reject(d.ordrej); return true }
     switch (d.act) {
       case 'synclogin': {
@@ -259,7 +309,8 @@ const Sync = (() => {
         return true;
       }
       case 'syncmenu': st.menuMain = !st.menuMain; keep(); render(); if (st.menuMain) { st.menuHash = ''; menuTouch(0); toast('เครื่องนี้จะอัปเดตเมนูลูกค้า') } return true;
-      case 'synclogout': st.session = null; st.orders = []; keep(); render(); toast('ออกจากระบบแล้ว'); return true;
+      case 'ordundo': undoDone(); return true;
+      case 'synclogout': st.session = null; st.orders = []; st.todo = []; lastDone = null; sub = ''; keep(); render(); toast('ออกจากระบบแล้ว'); return true;
       case 'syncon': st.on = !enabled(); keep(); if (!enabled() && view === 'orders') view = 'sell'; render(); if (enabled()) poll(true); return true;
       case 'syncopen': st.open = st.open === false; keep(); queue({t: 'open', open: st.open}); refresh(); toast(st.open ? 'เปิดรับออเดอร์จากเมนูแล้ว' : 'ปิดรับออเดอร์จากเมนูแล้ว'); return true;
     }
@@ -278,5 +329,6 @@ const Sync = (() => {
     active, panel, click, init, costume, goods, menuTouch, busyElsewhere, renderOrders, nextRent,
     showTab: () => active(),
     count: () => active() ? st.orders.length : 0,
+    todoCount: () => active() ? st.todo.length : 0,
   };
 })();

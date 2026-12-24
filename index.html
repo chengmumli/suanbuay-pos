@@ -408,8 +408,8 @@ const ICON={
 function renderTabs(){
   const out=S.rentals.filter(r=>r.status==='out').length, late=S.rentals.filter(r=>r.status==='out'&&Date.now()>dueOf(r)).length;
   const t=[['sell','ขาย'],...(Sync.showTab()?[['orders','ออเดอร์']]:[]),['rent','เช่าชุด'],['stock','สต็อก'],['sum','สรุปยอด'],['set','ตั้งค่า']];
-  const no=Sync.count();
-  $('#tabs').innerHTML=t.map(([k,n])=>`<button data-tab="${k}" ${view===k?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}${k==='rent'&&out?`<span class="badge num" ${late?'style="background:var(--warn);color:var(--on-warn)"':''}>${out}</span>`:''}${k==='orders'&&no?`<span class="badge num" style="background:var(--warn);color:var(--on-warn)">${no}</span>`:''}</button>`).join('');
+  const no=Sync.count(), nt=Sync.todoCount?.()||0;
+  $('#tabs').innerHTML=t.map(([k,n])=>`<button data-tab="${k}" ${view===k?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}${k==='rent'&&out?`<span class="badge num" ${late?'style="background:var(--warn);color:var(--on-warn)"':''}>${out}</span>`:''}${k==='orders'&&no?`<span class="badge num" style="background:var(--warn);color:var(--on-warn)">${no}</span>`:k==='orders'&&nt?`<span class="badge num">${nt}</span>`:''}</button>`).join('');
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;view=b.dataset.tab;render();$('#main').scrollTop=0});
 
