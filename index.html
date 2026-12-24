@@ -155,7 +155,7 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 /* Sell */
 .sell{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .sell>div{min-width:0}
-@media (min-width:760px){.sell{grid-template-columns:minmax(0,1fr) 330px;align-items:start}.cartbar{display:none!important}}
+@media (min-width:760px){.sell{grid-template-columns:minmax(0,1fr) 330px;align-items:start}.cartdock{display:none!important}}
 @media (max-width:759px){.cart-col{display:none}}
 .search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:0 12px;margin-bottom:10px}
 .search svg{width:18px;height:18px;color:var(--muted);flex:none}
@@ -192,7 +192,10 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .btn[disabled]{opacity:.4;cursor:not-allowed}
 .btn.ghost{background:none;border:1px solid var(--line)}
 .empty{color:var(--muted);font-size:14px;padding:18px 0;text-align:center}
-.cartbar{position:sticky;bottom:10px;margin-top:14px;width:100%;display:flex;align-items:center;gap:12px;border:0;border-radius:14px;background:var(--plum);color:var(--on-plum);padding:13px 16px;box-shadow:0 6px 20px rgb(0 0 0 / .18)}
+.cartdock{position:sticky;bottom:10px;margin-top:14px;display:flex;justify-content:flex-end;gap:8px}
+.cartdock .btn{flex:none;border-radius:14px;background:var(--surface);color:var(--plum);box-shadow:0 6px 20px rgb(0 0 0 / .18)}
+.cart .addx{margin-bottom:10px;color:var(--plum)}
+.cartbar{flex:1;min-width:0;display:flex;align-items:center;gap:12px;border:0;border-radius:14px;background:var(--plum);color:var(--on-plum);padding:13px 16px;box-shadow:0 6px 20px rgb(0 0 0 / .18)}
 .cartbar .ct{font-size:14px}
 .cartbar b{margin-left:auto;font-family:var(--f-disp);font-weight:500;font-size:19px}
 
@@ -412,13 +415,18 @@ $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');i
 
 /* ---------- Sell ---------- */
 const cartCount=()=>cart.reduce((a,b)=>a+b.qty,0);
-const cartTotal=()=>cart.reduce((a,b)=>a+prod(b.pid).price*b.qty,0);
+/* สินค้านอกเมนู: ใส่ชื่อกับราคาเองตอนขาย อยู่ในตะกร้าและบิลเท่านั้น ไม่เข้าสต็อกหรือเมนูลูกค้า */
+const EXTRA_CAT='_extra', EXTRA_NAME='นอกเมนู';
+const catName=id=>id===EXTRA_CAT?EXTRA_NAME:CATS[id]?.name||id;
+const cartItem=c=>c.extra?{id:c.pid,name:c.name,price:c.price,cat:EXTRA_CAT,stock:Infinity}:prod(c.pid);
+const cartTotal=()=>cart.reduce((a,b)=>a+cartItem(b).price*b.qty,0);
+const extraBtn='<button class="btn ghost block addx" data-act="extra">+ สินค้านอกเมนู</button>';
 function cartHTML(){
-  if(!cart.length) return `<div class="empty">แตะสินค้าเพื่อใส่ตะกร้า</div>`;
-  return cart.map(c=>{const p=prod(c.pid);return `<div class="line"><div><div class="nm">${esc(p.name)}</div><div class="sub num">${baht(p.price)}</div></div>
+  if(!cart.length) return `<div class="empty">แตะสินค้าเพื่อใส่ตะกร้า</div>${extraBtn}`;
+  return cart.map(c=>{const p=cartItem(c),nm=`<div class="nm">${esc(p.name)}</div><div class="sub num">${baht(p.price)}${c.extra?' · <span style="color:var(--plum)">แก้ไข</span>':''}</div>`;return `<div class="line">${c.extra?`<button class="editbtn" data-xedit="${c.pid}">${nm}</button>`:`<div>${nm}</div>`}
     <div class="step"><button data-dec="${p.id}" aria-label="ลด">−</button><span class="num">${c.qty}</span><button data-inc="${p.id}" aria-label="เพิ่ม">+</button></div>
     <div class="num" style="min-width:56px;text-align:right">${baht(p.price*c.qty)}</div></div>`}).join('')
-  + `<div class="total"><span>รวม ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></div>
+  + `<div style="height:10px"></div>${extraBtn}<div class="total"><span>รวม ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></div>
      <button class="btn primary block" data-act="checkout">คิดเงิน</button>`;
 }
 /* ล้างตะกร้า: กดครั้งเดียวล้างเลย แล้วปุ่มเดิมกลายเป็น "เอาคืน" จนกว่าจะใส่ของใหม่ */
@@ -444,7 +452,7 @@ function renderSell(){
         <span class="pr num">${baht(p.price)}${rent?` <small>+ มัดจำ ${baht(p.deposit)}</small>`:''}</span>
         <span class="st num ${left<=3||away?'low':''}">${away?'เช่าอยู่ (เครื่องอื่น)':left<=0?(rent?'ชุดออกหมด':'หมด'):(rent?`ว่าง ${left} ชุด`:`เหลือ ${left}`)}</span>
       </button>`}).join('')}</div><div class="empty" id="noresult" hidden></div>
-    ${cart.length?`<button class="cartbar" data-act="opencart"><span class="ct num">ตะกร้า ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></button>`:''}
+    <div class="cartdock"><button class="btn ghost" data-act="extra">+ นอกเมนู</button>${cart.length?`<button class="cartbar" data-act="opencart"><span class="ct num">ตะกร้า ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></button>`:''}</div>
   </div>
   <aside class="cart-col cart"><h2>ตะกร้า</h2>${cartHTML()}</aside></div>`;
 }
@@ -521,7 +529,7 @@ function renderSum(){
   const held=S.rentals.filter(r=>r.status==='out').reduce((a,r)=>a+r.deposit*r.qty,0);
   return dayNav()+`<div class="cols"><div class="panel"><div class="note">รายได้${dayWord()} (ไม่รวมมัดจำ)</div><div class="hero-num num">${baht(d.revenue)}</div>
     <div class="note num">${d.sales.length} บิลขาย · ${S.rentals.filter(r=>onDay(r.time)).length} รายการเช่า</div>
-    <div style="margin-top:14px">${Object.entries(CATS).map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
+    <div style="margin-top:14px">${[...Object.entries(CATS),...(d.byCat[EXTRA_CAT]?[[EXTRA_CAT,{name:EXTRA_NAME,color:'var(--muted)'}]]:[])].map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
   <div class="panel"><h2>เงินเข้าจริง${dayWord()}</h2>
     <div class="kv"><span>เงินสดในลิ้นชัก</span><b class="num">${baht(d.byMethod.cash)}</b></div>
     <div class="kv"><span>พร้อมเพย์</span><b class="num">${baht(d.byMethod.pp)}</b></div>
@@ -613,6 +621,23 @@ function checkoutSheet(){
       <button class="btn primary block" data-act="paid" ${rec&&rec<t?'disabled':''}>รับเงินแล้ว บันทึกการขาย</button>`
     :`${qrBlock(t)}<button class="btn primary block" data-act="paid">ได้รับเงินแล้ว บันทึกการขาย</button>`}
   </div>`);
+}
+let extraForm={};
+function extraSheet(){
+  openSheet(head(extraForm.pid?'แก้สินค้านอกเมนู':'สินค้านอกเมนู','คิดเงินครั้งนี้เท่านั้น ไม่บันทึกเข้าสต็อก')+`<div class="stack">
+    <label class="f">ชื่อสินค้า (เว้นว่างได้)<input id="xname" maxlength="60" value="${esc(extraForm.name)}" placeholder="สินค้าอื่นๆ" autocomplete="off"></label>
+    <label class="f">ราคาต่อชิ้น (บาท)<input id="xprice" inputmode="decimal" value="${esc(extraForm.price)}" placeholder="0" autocomplete="off"></label>
+    <div class="kv" style="align-items:center"><span>จำนวน</span><div class="step"><button data-xq="-1" aria-label="ลด">−</button><span class="num" id="xqty">${extraForm.qty}</span><button data-xq="1" aria-label="เพิ่ม">+</button></div></div>
+    <button class="btn primary block" data-act="extrasave">${extraForm.pid?'บันทึก':'ใส่ตะกร้า'}</button></div>`);
+  $('#xname').focus();
+}
+function saveExtra(){
+  const name=$('#xname').value.trim()||'สินค้าอื่นๆ', price=Math.round(Number($('#xprice').value.replace(/[,\s]/g,''))*100)/100;
+  if(!(price>0&&price<1e7)){toast('ใส่ราคาเป็นตัวเลข');$('#xprice').focus();return}
+  const {pid,qty,fromCart}=extraForm, c=cart.find(x=>x.pid===pid);
+  if(c)Object.assign(c,{name,price,qty});else cart.push({pid:'x'+uid(),extra:true,name,price,qty});
+  render();if(fromCart)openCart();else closeSheet();
+  toast(c?`แก้ ${name} แล้ว`:`ใส่ ${name} ในตะกร้าแล้ว`);
 }
 let rentForm={};
 function rentSheet(){
@@ -751,7 +776,7 @@ const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+
 function salesCsv(){
   const rows=[['วันที่','เวลา','เลขที่','ประเภท','รายการ','หมวด','จำนวน','ราคาต่อหน่วย','จำนวนเงิน','วิธีจ่าย','ลูกค้า','เบอร์']];
   const d=t=>new Date(t), ds=t=>dayKey(d(t)), ts=t=>tm(t);
-  S.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,CATS[i.cat]?.name||i.cat,i.qty,i.price,i.price*i.qty,methodName(s.method),'',''])));
+  S.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'',''])));
   S.rentals.slice().sort((a,b)=>a.time-b.time).forEach(r=>{
     rows.push([ds(r.time),ts(r.time),r.no||r.id,'ค่าเช่า',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',r.qty,r.fee,r.fee*r.qty,methodName(r.method),r.customer,r.phone]);
     rows.push([ds(r.time),ts(r.time),r.no||r.id,'รับมัดจำ',r.name,'มัดจำ',r.qty,r.deposit,r.deposit*r.qty,methodName(r.method),r.customer,r.phone]);
@@ -811,10 +836,12 @@ document.addEventListener('click',e=>{
   if(d.prod){const p=prod(d.prod);
     if(isRent(p.cat)){rentForm={pid:p.id,qty:1,method:'cash',hours:S.rentHours};rentSheet();return}
     const c=cart.find(x=>x.pid===p.id); if(c){if(c.qty<p.stock)c.qty++}else cart.push({pid:p.id,qty:1}); render();return}
-  if(d.inc||d.dec){const id=d.inc||d.dec;const c=cart.find(x=>x.pid===id);const p=prod(id);
+  if(d.inc||d.dec){const id=d.inc||d.dec;const c=cart.find(x=>x.pid===id);const p=cartItem(c);
     if(d.inc&&c.qty<p.stock)c.qty++; if(d.dec)c.qty--; cart=cart.filter(x=>x.qty>0);
     render(); if($('#layer').innerHTML){cart.length?openCart():closeSheet()} return}
   if(d.sinc||d.sdec){const p=prod(d.sinc||d.sdec);p.stock=Math.max(0,p.stock+(d.sinc?1:-1));save();Sync.goods(p);render();return}
+  if(d.xq){extraForm.qty=Math.max(1,extraForm.qty+Number(d.xq));$('#xqty').textContent=extraForm.qty;return}
+  if(d.xedit){const c=cart.find(x=>x.pid===d.xedit);extraForm={...c,fromCart:!!$('#layer').innerHTML};extraSheet();return}
   if(d.pay){pay.method=d.pay;checkoutSheet();return}
   if(d.recv){pay.received=String(d.recv);checkoutSheet();return}
   if(d.rpay){keepRentInputs();rentForm.method=d.rpay;rentSheet();return}
@@ -840,8 +867,10 @@ document.addEventListener('click',e=>{
   if(d.return){const r=S.rentals.find(x=>x.id===d.return);retForm={id:r.id,deduct:'',method:r.method==='pp'?'pp':'cash'};returnSheet();return}
   switch(d.act){
     case 'opencart': openCart(); break;
+    case 'extra': extraForm={name:'',price:'',qty:1,fromCart:!!$('#layer').innerHTML};extraSheet();break;
+    case 'extrasave': saveExtra();break;
     case 'clearcart': {const old=cart;cart=[];clearedCart=old;render();toast('ล้างตะกร้าแล้ว');break}
-    case 'undoclear': cart=(clearedCart||[]).filter(c=>prod(c.pid)?.stock>0).map(c=>({...c,qty:Math.min(c.qty,prod(c.pid).stock)}));clearedCart=null;render();break;
+    case 'undoclear': cart=(clearedCart||[]).filter(c=>cartItem(c)?.stock>0).map(c=>({...c,qty:Math.min(c.qty,cartItem(c).stock)}));clearedCart=null;render();break;
     case 'newprod': edForm={cat:filter!=='all'?filter:S.cats[0].id,name:'',price:'',stock:'',deposit:'',code:'',img:''};delArmed=false;editSheet();break;
     case 'rmimg': keepEd();edForm.img='';editSheet();break;
     case 'saveprod': {
@@ -859,7 +888,7 @@ document.addEventListener('click',e=>{
       break;
     case 'checkout': pay={method:'cash',received:''}; checkoutSheet(); break;
     case 'paid': {
-      const items=cart.map(c=>{const p=prod(c.pid);p.stock-=c.qty;return {pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty}});
+      const items=cart.map(c=>{const p=cartItem(c);p.stock-=c.qty;return {pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty}});
       const total=items.reduce((a,b)=>a+b.price*b.qty,0);
       const sale={id:uid(),no:nextNo(),time:Date.now(),items,total,method:pay.method,received:Number(pay.received)||total};
       S.sales.push(sale);cart=[];save();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();openReceipt(saleRcpt(sale),true);break}
@@ -916,7 +945,7 @@ document.addEventListener('input',e=>{
     const btn=document.querySelector('[data-act="paid"]');if(btn)btn.disabled=!!(r&&r<t)}
   if(e.target.id==='rded'){const r=S.rentals.find(x=>x.id===retForm.id);const dep=r.deposit*r.qty;$('#refund').textContent=baht(dep-Math.min(dep,Number(e.target.value)||0))}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();if(e.key==='Enter'&&!e.isComposing){if(e.target.id==='xname'){e.preventDefault();$('#xprice').focus()}else if(e.target.id==='xprice'){e.preventDefault();saveExtra()}}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pinHash){unlockedUntil=0;pinBuf='';if(LOCKED_VIEWS.includes(view)){closeSheet();render()}}});
 function keepRentInputs(){const n=$('#rname'),p=$('#rphone');if(n)rentForm.customer=n.value;if(p)rentForm.phone=p.value;rentForm.customer??='';rentForm.phone??=''}
 function openCart(){openSheet(head('ตะกร้า')+`<div class="cart">${cartHTML()}</div>`)}
