@@ -283,9 +283,12 @@ label.f input{border:1px solid var(--line);background:var(--bg);border-radius:10
 <script src="qrcode.js"></script>
 <script src="sync-config.js"></script>
 <script src="sync.js"></script>
+<script src="shop.js"></script>
 <script>
 /* ช่วงอัปเดต เครื่องอาจได้หน้าใหม่คู่กับ sync.js เก่าที่ค้างในแคช: เติมฟังก์ชันที่ยังไม่มีให้แอปเปิดและขายได้ แล้วค่อยได้ไฟล์ใหม่ครบเมื่ออัปเดตเสร็จ */
-['bar','missBox','billWho','settle','todoCount'].forEach(k=>{if(!Sync[k])Sync[k]=()=>''});
+['bar','missBox','billWho','settle','todoCount','kick'].forEach(k=>{if(!Sync[k])Sync[k]=()=>''});
+if(!window.Shop||!Sync.call){window.Shop={};['capture','tick','panel','strip','click','history','histNote','needFull','doneFull','shrink','pending','noPrefix'].forEach(k=>Shop[k]=()=>'');
+  Object.assign(Shop,{joined:()=>!!S.sync,ownMenu:()=>!S.sync,exportData:()=>{const {sync,...d}=S;return d},find:(k,id)=>(k==='s'?S.sales:S.rentals).find(x=>x.id===id)})}
 </script>
 <script>
 const defaultCats=()=>[
@@ -323,7 +326,10 @@ function sample(){
   return {products:P,sales,rentals,ppid:'0812345678'};
 }
 function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return {products:[],sales:[],rentals:[],ppid:'0812345678',live:true,cats:[]}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));Sync.menuTouch();return true}catch(e){return false}}
+function save(){
+  const changed=Shop.capture(), put=()=>localStorage.setItem(KEY,JSON.stringify(S));
+  try{try{put()}catch(e){if(!Shop.shrink())throw e;put()}Sync.menuTouch();if(changed)Sync.kick();return true}catch(e){return false}
+}
 let S = load();
 /* ---------- สินค้าร้าน (ใส่ให้อัตโนมัติ) ---------- */
 const SEED_V=1;
@@ -450,7 +456,7 @@ function clearBtn(){
 function renderSell(){
   const list=sorted(S.products);
   const chips=[['all','ทั้งหมด','var(--ink)'],...Object.entries(CATS).map(([k,c])=>[k,c.name,c.color])];
-  return `<div class="sell"><div>${Sync.bar()}
+  return `<div class="sell"><div>${Shop.strip()}${Sync.bar()}
     ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}<div class="sellbar">${clearBtn()}${sortBox()}</div>
     <div class="chips" role="group" aria-label="หมวดสินค้า">${chips.map(([k,n,c])=>`<button class="chip" data-filter="${k}" aria-pressed="${filter===k}">${k!=='all'?`<span class="dot" style="background:${c}"></span>`:''}${n}</button>`).join('')}</div>
     <div class="grid">${list.map(p=>{
@@ -513,33 +519,33 @@ function applySearch(){
 function renderStock(){
   return `<div class="panel"><div class="panelhd"><h2 style="margin:0">สินค้าและสต็อก</h2><span style="display:flex;gap:8px"><button class="btn ghost" data-act="cats">หมวด</button><button class="btn primary" data-act="newprod">+ เพิ่มสินค้า</button></span></div>${searchBox('ค้นหาสินค้าในสต็อก')}${sortBox()}<div class="empty" id="noresult" hidden></div>${Object.entries(CATS).map(([k,c])=>`<div class="stockgroup"><h3>${c.name}</h3>${sorted(S.products.filter(p=>p.cat===k)).map(p=>
     `<div class="stockrow" data-q="${esc(qKey(p))}"><span class="th" style="--c:${c.color}">${p.img?`<img src="${p.img}" alt="">`:''}</span><button class="editbtn" data-edit="${p.id}"><div>${p.code?esc(p.code)+' ':''}${esc(p.name)}</div><div class="sub num">${baht(p.price)}${p.deposit?` · มัดจำ ${baht(p.deposit)}`:''} · <span style="color:var(--plum)">แก้ไข</span></div></button>
-    <div class="step"><button data-sdec="${p.id}" aria-label="ลดสต็อก">−</button><span class="num" style="min-width:34px;${p.stock<=3?'color:var(--warn);font-weight:600':''}">${p.stock}</span><button data-sinc="${p.id}" aria-label="เพิ่มสต็อก">+</button></div></div>`).join('')}</div>`).join('')}
+    <div class="step"><button data-sdec="${p.id}" aria-label="ลดสต็อก">−</button><span class="num" style="min-width:34px;${p.stock<=3?'color:var(--warn);font-weight:600':''}">${Math.max(0,p.stock)}</span><button data-sinc="${p.id}" aria-label="เพิ่มสต็อก">+</button></div></div>`).join('')}</div>`).join('')}
   <p class="note">แตะชื่อสินค้าเพื่อใส่รูป แก้ราคา หรือลบสินค้า ขายแล้วระบบตัดสต็อกให้เอง ปุ่ม + − ใช้ตอนเติมของหรือนับของจริงไม่ตรง ชุดเช่าจะนับเฉพาะชุดที่ว่างอยู่</p></div>`;
 }
 
 /* ---------- Summary ---------- */
-function daySummary(){
-  const sales=S.sales.filter(s=>onDay(s.time));
+function daySummary(old){
+  const src=old||S, sales=src.sales.filter(s=>onDay(s.time));
   const byCat=Object.fromEntries(Object.keys(CATS).map(k=>[k,0])), byMethod={cash:0,pp:0};
   sales.forEach(s=>{s.items.forEach(i=>byCat[i.cat]=(byCat[i.cat]||0)+i.price*i.qty);byMethod[s.method]+=s.total});
   let depIn=0,depOut=0,kept=0;
-  S.rentals.forEach(r=>{
+  src.rentals.forEach(r=>{
     if(onDay(r.time)){byCat.rent+=r.fee*r.qty;depIn+=r.deposit*r.qty;byMethod[r.method]+=(r.fee+r.deposit)*r.qty}
     if(r.status==='returned'&&onDay(r.returnTime)){const ref=r.deposit*r.qty-(r.deduct||0);depOut+=ref;kept+=r.deduct||0;byMethod[r.refundMethod]-=ref}
   });
   byCat.rent+=kept;
   const revenue=Object.values(byCat).reduce((a,b)=>a+b,0);
   const tx=[...sales.map(s=>({t:s.time,label:s.items.map(i=>`${i.name}×${i.qty}`).join(', '),m:s.method,amt:s.total,k:'s:'+s.id})),
-    ...S.rentals.filter(r=>onDay(r.time)).map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
-    ...S.rentals.filter(r=>r.status==='returned'&&onDay(r.returnTime)).map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
+    ...src.rentals.filter(r=>onDay(r.time)).map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
+    ...src.rentals.filter(r=>r.status==='returned'&&onDay(r.returnTime)).map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
   ].sort((a,b)=>b.t-a.t);
   return {sales,byCat,byMethod,depIn,depOut,revenue,tx};
 }
 function renderSum(){
-  const d=daySummary(); const max=Math.max(1,...Object.values(d.byCat));
+  const old=Shop.history(sumDay?parseDay(sumDay):new Date())||null; const d=daySummary(old); const max=Math.max(1,...Object.values(d.byCat));
   const held=S.rentals.filter(r=>r.status==='out').reduce((a,r)=>a+r.deposit*r.qty,0);
-  return dayNav()+`<div class="cols"><div class="panel"><div class="note">รายได้${dayWord()} (ไม่รวมมัดจำ)</div><div class="hero-num num">${baht(d.revenue)}</div>
-    <div class="note num">${d.sales.length} บิลขาย · ${S.rentals.filter(r=>onDay(r.time)).length} รายการเช่า</div>
+  return dayNav()+Shop.histNote(old)+`<div class="cols"><div class="panel"><div class="note">รายได้${dayWord()} (ไม่รวมมัดจำ)</div><div class="hero-num num">${baht(d.revenue)}</div>
+    <div class="note num">${d.sales.length} บิลขาย · ${(old||S).rentals.filter(r=>onDay(r.time)).length} รายการเช่า</div>
     <div style="margin-top:14px">${[...Object.entries(CATS),...(d.byCat[EXTRA_CAT]?[[EXTRA_CAT,{name:EXTRA_NAME,color:'var(--muted)'}]]:[])].map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
   <div class="panel"><h2>เงินเข้าจริง${dayWord()}</h2>
     <div class="kv"><span>เงินสดในลิ้นชัก</span><b class="num">${baht(d.byMethod.cash)}</b></div>
@@ -573,7 +579,7 @@ function pinPanel(){
 }
 function renderSet(){
   const th=themePref();
-  return pinPanel()+Sync.panel()+`<div class="panel stack"><h2>หน้าจอ</h2>
+  return pinPanel()+Sync.panel()+Shop.panel()+`<div class="panel stack"><h2>หน้าจอ</h2>
     <div class="seg seg3">${[['light','สว่าง'],['dark','มืด'],['auto','ตามเครื่อง']].map(([v,l])=>`<button data-theme-set="${v}" aria-pressed="${th===v}">${l}</button>`).join('')}</div>
     <p class="note" style="margin:0">"ตามเครื่อง" จะเปลี่ยนเองตามโหมดมืด/สว่างของ iPhone หรือ iPad ตั้งแยกได้แต่ละเครื่อง</p></div>
   <div class="panel stack"><h2>รับเงินพร้อมเพย์</h2>
@@ -609,10 +615,10 @@ function renderSet(){
     <div class="stack" style="gap:6px"><span class="note">เตือนให้สำรองทุกวัน ตั้งแต่เวลา</span><div class="hours">${[[15,'15:00'],[17,'17:00'],[19,'19:00'],['off','ไม่ต้องเตือน']].map(([v,l])=>`<button data-bkh="${v}" aria-pressed="${v==='off'?S.backupRemind===false:(S.backupRemind!==false&&(S.backupHour??17)===v)}">${l}</button>`).join('')}</div>
     <p class="note" style="margin:0">ถึงเวลาจะมีแถบเตือนด้านบน แตะ "สำรองตอนนี้" แล้วเลือก "บันทึกไปยัง ไฟล์" ครั้งแรกเลือกโฟลเดอร์ไว้ ครั้งต่อไป iPhone จะจำโฟลเดอร์เดิม ถ้าลืมสำรองเมื่อวาน แถบจะขึ้นตั้งแต่เปิดแอป</p></div></div>
   <div class="panel stack"><h2>ข้อมูลในเครื่องนี้</h2>
-    ${S.live?'':`<button class="btn primary" data-act="golive">${liveArmed?'แตะอีกครั้งเพื่อยืนยัน':'เริ่มใช้งานจริง (ล้างยอดขายตัวอย่าง)'}</button>
+    ${S.live||Shop.joined()?'':`<button class="btn primary" data-act="golive">${liveArmed?'แตะอีกครั้งเพื่อยืนยัน':'เริ่มใช้งานจริง (ล้างยอดขายตัวอย่าง)'}</button>
     <p class="note" style="margin:0">ล้างบิลขายและการเช่าตัวอย่างทั้งหมด แต่เก็บรายการสินค้าไว้ให้แก้ชื่อ ราคา รูปต่อได้ แนะนำให้ตั้งเบอร์พร้อมเพย์ก่อน</p>`}
-    <div class="warnbox">ตอนนี้ข้อมูลเก็บอยู่ในเครื่องนี้เครื่องเดียว ยังไม่ซิงก์ข้ามเครื่อง และอาจหายถ้าล้างข้อมูลเว็บใน Safari ช่วงทดลองแนะนำให้จดยอดปิดร้านแต่ละวันไว้ด้วย</div>
-    <button class="btn ghost" data-act="reset">${resetArmed?'แตะอีกครั้งเพื่อยืนยันล้างข้อมูล':'ล้างทั้งหมดและกลับไปใช้ข้อมูลตัวอย่าง'}</button></div>`;
+    ${Shop.joined()?'<p class="note" style="margin:0">เครื่องนี้ซิงก์กับร้านแล้ว ข้อมูลอยู่ทั้งในเครื่องและในระบบออนไลน์ จึงปิดปุ่มล้างข้อมูลไว้ กันลบของทั้งร้าน</p>':`<div class="warnbox">ตอนนี้ข้อมูลเก็บอยู่ในเครื่องนี้เครื่องเดียว ยังไม่ซิงก์ข้ามเครื่อง และอาจหายถ้าล้างข้อมูลเว็บใน Safari ช่วงทดลองแนะนำให้จดยอดปิดร้านแต่ละวันไว้ด้วย</div>
+    <button class="btn ghost" data-act="reset">${resetArmed?'แตะอีกครั้งเพื่อยืนยันล้างข้อมูล':'ล้างทั้งหมดและกลับไปใช้ข้อมูลตัวอย่าง'}</button>`}</div>`;
 }
 
 /* ---------- Sheets ---------- */
@@ -721,7 +727,7 @@ function keepEd(){[['ename','name'],['eprice','price'],['estock','stock'],['edep
 document.addEventListener('change',e=>{
   if(e.target.id==='sortby'){sortBy=e.target.value;try{localStorage.setItem(SORT_KEY,sortBy)}catch(err){}render();return}
   if(e.target.id==='sumday'){const v=e.target.value;sumDay=(!v||v>=dayKey(new Date()))?null:v;render();return}
-  if(e.target.id==='importfile'){const f=e.target.files&&e.target.files[0];if(!f)return;f.text().then(t=>{
+  if(e.target.id==='importfile'){if(Shop.joined()){toast('เครื่องนี้ซิงก์กับร้านแล้ว นำไฟล์เก่ามาทับไม่ได้');e.target.value='';return}const f=e.target.files&&e.target.files[0];if(!f)return;f.text().then(t=>{
       let j;try{j=JSON.parse(t)}catch(err){toast('อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์สำรองจากแอปนี้');return}
       const d=j&&j.app==='suanbuay-pos'?j.data:null;
       if(!d||!Array.isArray(d.products)||!Array.isArray(d.sales)){toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอปนี้');return}
@@ -746,8 +752,8 @@ document.addEventListener('change',e=>{
 /* ---------- Receipts ---------- */
 const fmt2=n=>Number(n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const dt=t=>new Date(t).toLocaleString('th-TH',{day:'numeric',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'});
-function nextNo(){const d=new Date();const pre=String(d.getFullYear()+543).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
-  const n=[...S.sales,...S.rentals].filter(x=>x.no&&x.no.startsWith(pre)).length+1;return pre+'-'+String(n).padStart(3,'0')}
+function nextNo(){const d=new Date(),L=Shop.noPrefix();const pre=String(d.getFullYear()+543).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+(L?'-'+L:'');
+  const n=[...S.sales,...S.rentals].filter(x=>x.no&&x.no.startsWith(pre)).length+1;return pre+(L?'':'-')+String(n).padStart(3,'0')}
 function saleRcpt(s){const cash=s.method==='cash';return {title:'ใบเสร็จรับเงิน',no:s.no||s.id.toUpperCase(),date:dt(s.time),lines:s.items,extra:[],total:s.total,method:methodName(s.method),received:cash?s.received:null,change:cash?s.received-s.total:null}}
 function rentRcpt(r){const code=prod(r.pid)?.code;return {title:'ใบเสร็จรับเงิน (เช่าชุด)',no:r.no||r.id.toUpperCase(),date:dt(r.time),customer:r.customer,phone:r.phone,
   lines:[{name:'ค่าเช่า '+(code?code+' ':'')+r.name,qty:r.qty,price:r.fee}],extra:[['มัดจำ (ได้คืนเมื่อคืนชุด)',r.deposit*r.qty]],total:(r.fee+r.deposit)*r.qty,method:methodName(r.method),received:null,note:`คืนชุดภายใน ${tm(dueOf(r))} น. กรุณาเก็บใบนี้ไว้แสดงตอนคืน`}}
@@ -798,10 +804,11 @@ function backupStrip(){return `<div class="bkstrip"><div class="msg"><b>ยั�
 function storageUsed(){try{const n=(localStorage.getItem(KEY)||'').length*2;return (n/1048576).toFixed(1)+' จาก ~5 MB'}catch(e){return '-'}}
 const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function salesCsv(){
+  const src=Shop.exportData();
   const rows=[['วันที่','เวลา','เลขที่','ประเภท','รายการ','หมวด','จำนวน','ราคาต่อหน่วย','จำนวนเงิน','วิธีจ่าย','ลูกค้า','เบอร์']];
   const d=t=>new Date(t), ds=t=>dayKey(d(t)), ts=t=>tm(t);
-  S.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'',''])));
-  S.rentals.slice().sort((a,b)=>a.time-b.time).forEach(r=>{
+  src.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'',''])));
+  src.rentals.slice().sort((a,b)=>a.time-b.time).forEach(r=>{
     rows.push([ds(r.time),ts(r.time),r.no||r.id,'ค่าเช่า',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',r.qty,r.fee,r.fee*r.qty,methodName(r.method),r.customer,r.phone]);
     rows.push([ds(r.time),ts(r.time),r.no||r.id,'รับมัดจำ',r.name,'มัดจำ',r.qty,r.deposit,r.deposit*r.qty,methodName(r.method),r.customer,r.phone]);
     if(r.status==='returned'){const ref=r.deposit*r.qty-(r.deduct||0);
@@ -854,7 +861,7 @@ document.addEventListener('click',e=>{
   if(t.matches('[data-close]')&&(t.classList.contains('overlay')||t.classList.contains('x'))){closeSheet();return}
   const b=t.closest('button'); if(!b) return;
   const d=b.dataset;
-  if(Sync.click(d))return;
+  if(Sync.click(d)||Shop.click(d))return;
   if(d.themeSet){try{if(d.themeSet==='auto')localStorage.removeItem(THEME_KEY);else localStorage.setItem(THEME_KEY,d.themeSet)}catch(e){}applyTheme();render();return}
   if(d.filter){filter=d.filter;q='';render();return}
   if(d.prod){const p=prod(d.prod);
@@ -863,7 +870,7 @@ document.addEventListener('click',e=>{
   if(d.inc||d.dec){const id=d.inc||d.dec;const c=cart.find(x=>x.pid===id);const p=cartItem(c);
     if(d.inc&&c.qty<p.stock)c.qty++; if(d.dec)c.qty--; cart=cart.filter(x=>x.qty>0);
     render(); if($('#layer').innerHTML){cart.length?openCart():closeSheet()} return}
-  if(d.sinc||d.sdec){const p=prod(d.sinc||d.sdec);p.stock=Math.max(0,p.stock+(d.sinc?1:-1));save();Sync.goods(p);render();return}
+  if(d.sinc||d.sdec){const p=prod(d.sinc||d.sdec);p.stock=Math.max(0,Math.max(0,p.stock)+(d.sinc?1:-1));save();Sync.goods(p);render();return}
   if(d.xq){extraForm.qty=Math.max(1,extraForm.qty+Number(d.xq));$('#xqty').textContent=extraForm.qty;return}
   if(d.xedit){const c=cart.find(x=>x.pid===d.xedit);extraForm={...c,fromCart:!!$('#layer').innerHTML};extraSheet();return}
   if(d.pay){pay.method=d.pay;checkoutSheet();return}
@@ -872,7 +879,7 @@ document.addEventListener('click',e=>{
   if(d.rh){keepRentInputs();rentForm.hours=Number(d.rh);rentSheet();return}
   if(d.rq){keepRentInputs();const p=prod(rentForm.pid);rentForm.qty=Math.min(p.stock,Math.max(1,rentForm.qty+Number(d.rq)));rentSheet();return}
   if(d.retm){retForm.method=d.retm;retForm.deduct=$('#rded')?.value||'';returnSheet();return}
-  if(d.rcpt){const [k,id]=d.rcpt.split(':');if(k==='s')openReceipt(saleRcpt(S.sales.find(s=>s.id===id)));else openReceipt(rentRcpt(S.rentals.find(r=>r.id===id)));return}
+  if(d.rcpt){const [k,id]=d.rcpt.split(':');if(k==='s')openReceipt(saleRcpt(Shop.find('s',id)));else openReceipt(rentRcpt(Shop.find('r',id)));return}
   if(d.nfont){S.nameFont=d.nfont;save();render();toast('เปลี่ยนฟอนต์ชื่อร้านแล้ว');return}
   if(d.pin){
     if(d.pin==='⌫')pinBuf=pinBuf.slice(0,-1);else if(pinBuf.length<4)pinBuf+=d.pin;
@@ -888,7 +895,7 @@ document.addEventListener('click',e=>{
   if(d.catup){moveCat(d.catup,-1);return}
   if(d.catdown){moveCat(d.catdown,1);return}
   if(d.catmove){catDel.to=d.catmove;catDel.armed=false;delCatSheet();return}
-  if(d.edit){edForm={...prod(d.edit)};delArmed=false;editSheet();return}
+  if(d.edit){const p=prod(d.edit);edForm={...p,stock:Math.max(0,p.stock),was:{...p}};delArmed=false;editSheet();return}
   if(d.ecat){keepEd();edForm.cat=d.ecat;editSheet();return}
   if(d.return){const r=S.rentals.find(x=>x.id===d.return);retForm={id:r.id,deduct:'',method:r.method==='pp'?'pp':'cash'};returnSheet();return}
   switch(d.act){
@@ -905,7 +912,11 @@ document.addEventListener('click',e=>{
       if(!(price>=0)||edForm.price===''){toast('ใส่ราคาเป็นตัวเลข');break}
       const rent=isRent(edForm.cat);
       const data={cat:edForm.cat,name,price,stock:Math.max(0,stock),deposit:rent?Number(edForm.deposit)||0:0,code:rent?(edForm.code||'').trim():'',img:edForm.img||''};
-      if(edForm.id)Object.assign(prod(edForm.id),data);else S.products.push({id:uid(),...data});
+      if(edForm.id){
+        // เขียนเฉพาะช่องที่แก้จริง และปรับสต็อกเป็นจำนวนที่ต่าง เผื่อเครื่องอื่นเพิ่งขายหรือแก้ชิ้นเดียวกัน
+        const p=prod(edForm.id),was=edForm.was;if(!p){toast('สินค้านี้ถูกลบจากเครื่องอื่นแล้ว');closeSheet();render();break}
+        if(data.stock===Math.max(0,was.stock))delete data.stock;else data.stock=p.stock+data.stock-was.stock;
+        Object.keys(data).forEach(k=>{if(k!=='stock'&&data[k]===was[k])delete data[k]});Object.assign(p,data)}else S.products.push({id:uid(),...data});
       Sync.goods(edForm.id?prod(edForm.id):S.products[S.products.length-1]);
       const ok=save();closeSheet();render();toast(ok?`บันทึก ${name} แล้ว`:'พื้นที่เก็บในเครื่องเต็ม ลองลบรูปที่ไม่ใช้ออก');break}
     case 'delprod':
@@ -939,7 +950,7 @@ document.addEventListener('click',e=>{
     case 'gorent': dismissed=new Set(overdueIds());$('#alert')?.remove();view='rent';render();break;
     case 'deflogo': S.logo=SHOP_LOGO;S.logoWide=true;save();render();toast('ใช้โลโก้สวนบ๊วยแล้ว');break;
     case 'rmlogo': S.logo='';save();render();toast('กลับไปใช้ดอกบ๊วยแล้ว');break;
-    case 'golive': if(!liveArmed){liveArmed=true;render();setTimeout(()=>{liveArmed=false;if(view==='set')render()},4000)}else{liveArmed=false;S.sales=[];S.rentals=[];S.live=true;cart=[];save();render();toast('พร้อมใช้งานจริงแล้ว')} break;
+    case 'golive': if(Shop.joined())break;if(!liveArmed){liveArmed=true;render();setTimeout(()=>{liveArmed=false;if(view==='set')render()},4000)}else{liveArmed=false;S.sales=[];S.rentals=[];S.live=true;cart=[];save();render();toast('พร้อมใช้งานจริงแล้ว')} break;
     case 'setpin': {const a=$('#pin1').value,b=$('#pin2').value;
       if(!/^\d{4}$/.test(a)){toast('PIN ต้องเป็นตัวเลข 4 หลัก');break}
       if(a!==b){toast('PIN สองช่องไม่ตรงกัน');break}
@@ -950,11 +961,11 @@ document.addEventListener('click',e=>{
     case 'resetpin': {const v=$('#fpp').value.replace(/\D/g,'');if(v&&v===String(S.ppid).replace(/\D/g,'')){S.pinHash='';save();closeSheet();render();toast('ล้าง PIN แล้ว ตั้งใหม่ได้ในหน้าตั้งค่า')}else toast('เบอร์ไม่ตรงกับที่ตั้งไว้');break}
     case 'bksnooze': S.backupSnooze=dayKey(new Date());save();render();break;
     case 'dtoday': sumDay=null;render();break;
-    case 'exportjson': {const name=`สำรอง-POS-สวนบ๊วย-${dayKey(new Date())}.json`;
-      shareOrDownload(new File([JSON.stringify({app:'suanbuay-pos',v:1,exported:Date.now(),data:S})],name,{type:'application/json'})).then(ok=>{if(ok){S.lastBackup=Date.now();save();render()}});break}
+    case 'exportjson': {if(Shop.needFull('exportjson','สำรองข้อมูล'))break;const name=`สำรอง-POS-สวนบ๊วย-${dayKey(new Date())}.json`;
+      shareOrDownload(new File([JSON.stringify({app:'suanbuay-pos',v:1,exported:Date.now(),data:Shop.exportData()})],name,{type:'application/json'})).then(ok=>{Shop.doneFull();if(ok){S.lastBackup=Date.now();save();render()}});break}
     case 'exportmenu': shareOrDownload(new File([JSON.stringify(menuData(),null,1)],'menu.json',{type:'application/json'}));break;
-    case 'exportcsv': shareOrDownload(new File(['\ufeff'+salesCsv()],`ยอดขาย-สวนบ๊วย-${dayKey(new Date())}.csv`,{type:'text/csv'}));break;
-    case 'doimport': if(pendingImport){S=pendingImport;pendingImport=null;cart=[];save();closeSheet();render();toast('นำข้อมูลกลับแล้ว')} break;
+    case 'exportcsv': if(Shop.needFull('exportcsv','ส่งออกยอดขาย'))break;shareOrDownload(new File(['\ufeff'+salesCsv()],`ยอดขาย-สวนบ๊วย-${dayKey(new Date())}.csv`,{type:'text/csv'})).then(()=>Shop.doneFull());break;
+    case 'doimport': if(pendingImport&&!Shop.joined()){S=pendingImport;delete S.sync;pendingImport=null;cart=[];save();closeSheet();render();toast('นำข้อมูลกลับแล้ว')} break;
     case 'savecats': keepCatNames();save();closeSheet();render();toast('บันทึกหมวดแล้ว');break;
     case 'returned': {
       const r=S.rentals.find(x=>x.id===retForm.id);const dep=r.deposit*r.qty;
@@ -962,7 +973,7 @@ document.addEventListener('click',e=>{
       const p=prod(r.pid);if(p)p.stock+=r.qty;
       save();Sync.costume(p,r.id);closeSheet();render();toast(`คืนมัดจำ ${baht(dep-r.deduct)} แล้ว`);break}
     case 'saveppid': {const v=$('#ppid').value.replace(/\D/g,'');if(v.length<10){toast('ใส่เบอร์ 10 หลัก หรือเลขบัตร 13 หลัก');break}S.ppid=v;save();render();toast('บันทึกเบอร์พร้อมเพย์แล้ว');break}
-    case 'reset': if(!resetArmed){resetArmed=true;render();setTimeout(()=>{resetArmed=false;if(view==='set')render()},4000)}else{resetArmed=false;S=sample();cart=[];save();render();toast('ใส่ข้อมูลตัวอย่างใหม่แล้ว')} break;
+    case 'reset': if(Shop.joined())break;if(!resetArmed){resetArmed=true;render();setTimeout(()=>{resetArmed=false;if(view==='set')render()},4000)}else{resetArmed=false;S=sample();cart=[];save();render();toast('ใส่ข้อมูลตัวอย่างใหม่แล้ว')} break;
   }
 });
 document.addEventListener('input',e=>{
