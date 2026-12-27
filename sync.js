@@ -60,13 +60,26 @@ const Sync = (() => {
   /* ---------- วนเช็กทุก 5 วินาที ---------- */
   const snap = () => JSON.stringify([st.orders.map(o => o.id), st.todo.map(o => o.id), st.open]);
   const byStaff = o => /^pos-/.test(o.device || '');
+  // ร้านของแต่ละรายการ (ว่าง = ยังไม่จัดร้านหรือไม่รู้จัก)
+  const itemShop = it => { const p = it.extra ? null : findLocal(it); return p && catShop(p.cat) || it.shop || '' };
+  // เครื่องของร้าน: เห็นออเดอร์ที่มีของร้านตัวเอง และออเดอร์ที่ไม่รู้ว่าเป็นของร้านไหน (จะได้ไม่ตกหล่น)
+  function forMe(o) {
+    const me = typeof curShop === 'function' ? curShop() : ''; if (!me) return true;
+    const s = (o.items || []).map(itemShop); return s.includes(me) || !s.some(Boolean);
+  }
+  // แบ่งรายการเป็นกลุ่มตามร้าน รายการที่ไม่รู้ร้านไปกับกลุ่มแรก
+  function byShop(o) {
+    const m = new Map(), items = o.items || [], first = items.map(itemShop).find(Boolean) || '';
+    items.forEach(it => { const s = itemShop(it) || first; if (!m.has(s)) m.set(s, []); m.get(s).push(it) });
+    return m;
+  }
   // แยกออเดอร์ใหม่กับบิลรอคิดเงิน โดยนับรายการที่กดในเครื่องนี้แต่ยังส่งไม่ถึงระบบด้วย (กันการ์ดเด้งกลับมา)
   function setOrders(rows) {
-    const last = {}; st.outbox.forEach(j => { if (j.t === 'order') last[j.id] = j.status });
+    const last = {}; st.outbox.forEach(j => { if (j.t === 'order') last[j.id] = j.status; if (j.t === 'split') last[j.id] = j.status === 'new' ? 'rejected' : j.status });
     const state = o => last[o.id] === 'undo' ? 'accepted' : last[o.id] || o.status;
-    rows = rows.filter(o => !(o.status === 'new' && byStaff(o)));   // บิลของพนักงานที่ยังส่งไม่ครบขั้น
+    rows = rows.filter(o => !(o.status === 'new' && byStaff(o)) && forMe(o));   // บิลของพนักงานที่ยังส่งไม่ครบขั้น
     st.orders = rows.filter(o => state(o) === 'new');
-    st.todo = byTime([...rows, ...st.held.filter(h => !rows.some(o => o.id === h.id))].filter(o => state(o) === 'accepted'));
+    st.todo = byTime([...rows, ...st.held.filter(forMe).filter(h => !rows.some(o => o.id === h.id))].filter(o => state(o) === 'accepted'));
   }
   async function poll(force) {
     if (busy) { if (force) again = true; return }
@@ -131,6 +144,14 @@ const Sync = (() => {
             undo: ['accepted', {handled_at: null}],
           }[job.status];
           await call('/rest/v1/orders?id=eq.' + encodeURIComponent(job.id) + '&status=eq.' + from, {method: 'PATCH', body, prefer: 'return=minimal'});
+        } else if (job.t === 'split') {
+          try { await call('/rest/v1/rpc/order_split', {method: 'POST', body: {p_id: job.id, p_keep: job.keep, p_status: job.status, p_parts: job.parts}}) }
+          catch (e) {
+            if (e.status !== 404) throw e;
+            // ยังไม่ได้รัน 005-order-split.sql: รับทั้งใบแบบเดิม ส่วนไม่รับจะไม่ทำอะไร กันของร้านอื่นหาย
+            if (job.status === 'accepted') await call('/rest/v1/orders?id=eq.' + encodeURIComponent(job.id) + '&status=eq.new', {method: 'PATCH', body: {status: 'accepted', handled_at: null}, prefer: 'return=minimal'});
+            toast('ยังแยกออเดอร์ตามร้านไม่ได้ ต้องรันไฟล์ 005-order-split.sql ใน Supabase');
+          }
         } else if (job.t === 'hold') {
           const h = st.held.find(x => x.id === job.id);
           if (h) {
@@ -213,13 +234,14 @@ const Sync = (() => {
     return (it.code && S.products.find(p => p.code === it.code)) || (it.id && (prod(it.id) || S.products.find(p => p.code === it.id))) || S.products.find(p => p.name === it.name);
   }
   function orderCard(o) {
-    const lines = (o.items || []).map(it => {
+    const me = curShop(), items = me && byShop(o).get(me) || o.items || [], rest = (o.items || []).length - items.length;
+    const lines = items.map(it => {
       const p = findLocal(it), rent = p ? isRent(p.cat) : !!it.rent;
       const warn = !p ? 'ไม่พบในเครื่องนี้' : rent && (p.stock <= 0 || busyElsewhere(p)) ? 'ชุดไม่ว่าง' : !rent && p.stock < (it.qty || 1) ? 'ของไม่พอ' : '';
       return `<div class="kv"><span>${it.code ? `<b>${esc(it.code)}</b> ` : ''}${esc(it.name || (p && p.name) || '')} × ${Number(it.qty) || 1}${warn ? ` <span class="tag late">${warn}</span>` : ''}</span><span class="num">${p ? baht((p.price || 0) * (Number(it.qty) || 1)) : ''}</span></div>`;
     }).join('');
     return `<div class="panel stack" style="gap:8px"><div class="kv"><b>${esc(who(o))}</b><span class="note">${ago(o.created_at)}</span></div>
-      ${lines}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
+      ${lines}${rest ? `<span class="note">ลูกค้าสั่งของร้านอื่นด้วย ${rest} รายการ ร้านนั้นจะรับเอง</span>` : ''}${o.note ? `<div class="warnbox">${esc(o.note)}</div>` : ''}
       <div class="row2"><button class="btn ghost" data-ordrej="${esc(o.id)}">${rejArmed === o.id ? 'แตะอีกครั้งเพื่อยืนยัน' : 'ไม่รับ'}</button><button class="btn primary" data-ordok="${esc(o.id)}">รับออเดอร์</button></div></div>`;
   }
   /* ---------- บิลรอคิดเงิน ---------- */
@@ -240,7 +262,7 @@ const Sync = (() => {
       const extra = !!it.extra && byStaff(o), p = extra ? null : findLocal(it), qty = Math.max(1, Number(it.qty) || 1);   // ราคานอกเมนูเชื่อเฉพาะที่พนักงานคีย์
       const price = extra ? Number(it.price) || 0 : p ? p.price || 0 : null, name = it.name || (p && p.name) || '';
       const key = p ? p.id : name + '|' + price, same = out.find(l => l.key === key);
-      if (same) same.qty += qty; else out.push({key, p, extra, name, code: it.code || '', price, qty, rent: p ? isRent(p.cat) : !!it.rent});
+      if (same) same.qty += qty; else out.push({key, p, extra, shop: extra ? it.shop || '' : '', name, code: it.code || '', price, qty, rent: p ? isRent(p.cat) : !!it.rent});
     }));
     return out;
   }
@@ -261,7 +283,7 @@ const Sync = (() => {
     if (cart.length || bill) { toast(bill ? `กำลังคิดเงิน ${bill.who} อยู่` : 'มีของค้างในตะกร้า จัดการก่อนนะ'); view = 'sell'; render(); return }
     const miss = []; bill = {who: b.who, orders: b.orders, rents: [], miss, loaded: {}}; clearedCart = null;
     b.lines.forEach(l => {
-      if (l.extra) { const pid = 'x' + uid(); cart.push({pid, extra: true, name: l.name, price: l.price, qty: l.qty}); bill.loaded[pid] = l.qty; return }
+      if (l.extra) { const pid = 'x' + uid(); cart.push({pid, extra: true, shop: l.shop, name: l.name, price: l.price, qty: l.qty}); bill.loaded[pid] = l.qty; return }
       if (!l.p) { miss.push(`${l.name} × ${l.qty} (ไม่พบในเครื่องนี้)`); return }
       if (l.rent) { if (l.p.stock > 0 && !busyElsewhere(l.p)) bill.rents.push(l.p.id); else miss.push(`${l.p.code || l.name} (ชุดไม่ว่าง)`); return }
       const can = Math.min(l.qty, Math.max(0, l.p.stock));
@@ -332,7 +354,7 @@ const Sync = (() => {
   }
   function saveHeld(list, table, customer, note) {
     const id = crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));   // iOS เก่ากว่า 15.4
-    const items = list.map(c => { const p = cartItem(c); return c.extra ? {id: '', code: '', name: p.name, price: p.price, qty: c.qty, extra: true} : {id: p.id, code: p.code || '', name: p.name, price: p.price, qty: c.qty, rent: false} });
+    const items = list.map(c => { const p = cartItem(c); return c.extra ? {id: '', code: '', name: p.name, price: p.price, qty: c.qty, extra: true, shop: c.shop || curShop()} : {id: p.id, code: p.code || '', name: p.name, price: p.price, qty: c.qty, rent: false} });
     const o = {id, created_at: new Date().toISOString(), table_no: table || '', customer: customer || '', note, items, device: 'pos-' + id.slice(0, 8), status: 'accepted', handled_at: null};
     st.held.push(o); st.todo = byTime([...st.todo, o]); queue({t: 'hold', id});
   }
@@ -365,20 +387,34 @@ const Sync = (() => {
       ${lastDone ? `<div class="panel kv" style="align-items:center"><span>ยกเลิกบิลแล้ว: ${esc(lastDone.who)}</span><button class="btn ghost sm" data-act="ordundo">เอาคืน</button></div>` : ''}
       ${list.length ? list.map(billCard).join('') : '<div class="panel"><div class="empty">ไม่มีบิลรอคิดเงิน</div></div>'}`;
     return `${seg}<div class="panel stack" style="gap:8px">${statusLine()}
-      <div class="kv" style="align-items:center"><span>รับออเดอร์จากเมนูลูกค้า</span><button class="btn ${st.open !== false ? 'primary' : 'ghost'} sm" data-act="syncopen">${st.open !== false ? 'เปิดรับอยู่' : 'ปิดรับอยู่'}</button></div>
+      ${curShop() ? '' : `<div class="kv" style="align-items:center"><span>รับออเดอร์จากเมนูลูกค้า</span><button class="btn ${st.open !== false ? 'primary' : 'ghost'} sm" data-act="syncopen">${st.open !== false ? 'เปิดรับอยู่' : 'ปิดรับอยู่'}</button></div>`}
       <p class="note" style="margin:0">ออเดอร์ใหม่จะมีเสียงเตือนเฉพาะตอนเปิดแอปนี้ค้างไว้ ถ้าปิดจอหรือสลับแอป จะไม่มีเสียง</p></div>
       ${st.orders.length ? st.orders.map(orderCard).join('') : '<div class="panel"><div class="empty">ยังไม่มีออเดอร์ใหม่</div></div>'}`;
   }
   // รับออเดอร์ = เก็บเป็นบิลรอคิดเงิน ยังไม่ใส่ตะกร้า
   function accept(id) {
     const o = st.orders.find(x => x.id === id); if (!o) return;
+    const groups = byShop(o), me = curShop();
+    if (groups.size > 1) {
+      // มีของหลายร้าน: เครื่องของร้านรับเฉพาะของตัวเอง ที่เหลือยังเป็นออเดอร์ใหม่ให้ร้านอื่น เครื่องเจ้าของรับทั้งหมด แยกใบให้แต่ละร้าน
+      const mine = me ? groups.get(me) || [...groups.values()][0] : [...groups.values()][0], others = [...groups.values()].filter(g => g !== mine);
+      st.orders = st.orders.filter(x => x.id !== id); sub = '';
+      st.todo = byTime([...st.todo.filter(x => x.id !== id), {...o, items: me ? mine : o.items}]); keep();
+      queue({t: 'split', id, keep: mine, status: 'accepted', parts: me ? [{items: others.flat(), status: 'new'}] : others.map(items => ({items, status: 'accepted'}))});
+      refresh(); toast(`รับแล้ว ${who(o)} อยู่ในรอคิดเงิน`); return;
+    }
     st.orders = st.orders.filter(x => x.id !== id); st.todo = byTime([...st.todo.filter(x => x.id !== id), o]); sub = ''; keep();
     queue({t: 'order', id, status: 'accepted', at: Date.now()});
     refresh(); toast(`รับแล้ว ${who(o)} อยู่ในรอคิดเงิน`);
   }
   function reject(id) {
     if (rejArmed !== id) { rejArmed = id; refresh(); setTimeout(() => { if (rejArmed === id) { rejArmed = ''; if (view === 'orders') refresh() } }, 4000); return }
+    const o = st.orders.find(x => x.id === id), groups = o ? byShop(o) : new Map(), me = curShop();
     rejArmed = ''; st.orders = st.orders.filter(x => x.id !== id); keep();
+    if (me && groups.size > 1 && groups.has(me)) {   // ไม่รับเฉพาะของร้านนี้ ร้านอื่นยังรับของตัวเองได้
+      queue({t: 'split', id, keep: [...groups].filter(([s]) => s !== me).flatMap(([, g]) => g), status: 'new', parts: [{items: groups.get(me), status: 'rejected'}]});
+      refresh(); toast('ไม่รับของร้านนี้แล้ว'); return;
+    }
     queue({t: 'order', id, status: 'rejected', at: Date.now()}); refresh(); toast('ไม่รับออเดอร์แล้ว');
   }
 

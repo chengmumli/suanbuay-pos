@@ -4,13 +4,13 @@
    - ทุกครั้งที่ save() ระบบเทียบ S กับ "ภาพล่าสุดที่ส่งแล้ว" ใน S.sync แล้วสร้างรายการแก้ไขเอง หน้าอื่นไม่ต้องเรียกเพิ่ม
    - สต๊อกส่งเป็นจำนวนที่เปลี่ยน (+/−) ไม่ใช่ยอดคงเหลือ สองเครื่องขายพร้อมกันจึงหักครบ
    - S.sync อยู่ใน S เพื่อบันทึกพร้อมกันในครั้งเดียว ถ้าแอปถูกปิดกลางทาง คิวกับข้อมูลจะไม่คลาดกัน
-   S.sync = {dev, no, cur: ลำดับล่าสุดที่ดึง, p/k/c: ภาพล่าสุดของสินค้า/สต๊อก/หมวด, out: คิวรอส่ง, cut: ยอดก่อนเวลานี้ดูจากระบบ, start: กำลังเป็นเครื่องตั้งต้น, menu: ต้องอัปเดตเมนูลูกค้า, old: มีสำเนาก่อนเชื่อม}
+   S.sync = {dev, no, cur: ลำดับล่าสุดที่ดึง, p/k/c: ภาพล่าสุดของสินค้า/สต๊อก/หมวด, out: คิวรอส่ง, cut: ยอดก่อนเวลานี้ดูจากระบบ, start: กำลังเป็นเครื่องตั้งต้น, menu: ต้องอัปเดตเมนูลูกค้า, old: มีสำเนาก่อนเชื่อม, v: รุ่นของช่องข้อมูลที่ดึงแล้ว}
    sale.q / rental.q = เข้าคิวหรืออยู่บนระบบแล้ว
    ถ้ายังไม่ได้เริ่มซิงก์ (ไม่มี S.sync) ไฟล์นี้ไม่แตะข้อมูลใดๆ
    ฐานข้อมูล: supabase/004-shop-sync.sql */
 window.Shop = (() => {
   const DAY = 864e5, KEEP_DAYS = 31, MIN_DAYS = 7;
-  const PF = ['cat', 'name', 'price', 'deposit', 'code', 'img', 'o'], CF = ['name', 'color', 'rent', 'o'];
+  const PF = ['cat', 'name', 'price', 'deposit', 'code', 'img', 'o'], CF = ['name', 'color', 'rent', 'o', 'shop', 'shopName'];
   let info = null, noSql = false, err = '', n = 0, plan = null, working = '', dirtyView = false, hist = {}, fullCopy = null;
 
   const rpc = (fn, body, timeout) => Sync.call('/rest/v1/rpc/' + fn, {method: 'POST', body, timeout});
@@ -27,12 +27,13 @@ window.Shop = (() => {
     const h = '#' + hash(s); seenImg[p.id] = {s, h}; return h;
   }
   const prodView = p => ({cat: p.cat, name: p.name, price: Number(p.price) || 0, deposit: Number(p.deposit) || 0, code: p.code || '', img: imgKey(p), o: p.o});
-  const catView = c => ({name: c.name, color: c.color, rent: !!c.rent, o: c.o});
+  const catView = c => ({name: c.name, color: c.color, rent: !!c.rent, o: c.o, shop: c.shop || '', shopName: c.shopName || ''});
   const stockOf = p => Number(p.stock) || 0;
   // คืนเฉพาะช่องที่เปลี่ยน (รูปใส่ '@' แล้วค่อยหยิบรูปจริงตอนส่ง คิวจะได้ไม่กินที่)
   function diff(fields, now, was) {
     let d = null;
-    fields.forEach(k => { if (!was || was[k] !== now[k]) (d = d || {})[k] = k === 'img' && now[k][0] === '#' ? '@' : now[k] });
+    // ช่องที่เพิ่งเพิ่มในรุ่นใหม่และยังว่าง ไม่นับว่าแก้ จะได้ไม่ไปลบค่าที่เครื่องอื่นตั้งไว้
+    fields.forEach(k => { if (!was || was[k] !== now[k] && !(was[k] === undefined && now[k] === '')) (d = d || {})[k] = k === 'img' && now[k][0] === '#' ? '@' : now[k] });
     return d;
   }
   function capture() {
@@ -104,6 +105,12 @@ window.Shop = (() => {
   const sheetOpen = () => !!$('#layer').innerHTML && !$('#rcpt');
   async function pull() {
     if (sheetOpen()) return;
+    // เครื่องที่เพิ่งอัปเดตจากรุ่นก่อนมีร้านค้า: ดึงหมวดใหม่ครั้งเดียว เผื่อเครื่องอื่นจัดร้านไว้ก่อนแล้ว
+    if (S.sync.v !== 2) {
+      const cats = await Sync.call('/rest/v1/shop_docs?kind=eq.cat&select=kind,id,data,deleted,t,seq');
+      if (sheetOpen()) return;
+      ingest(cats || []); S.sync.v = 2; save(); dirtyView = true;
+    }
     const got = await fetchRows(S.sync.cur);
     if (!got.rows.length || sheetOpen()) return;
     const was = {}; S.products.forEach(p => was[p.id] = p.stock > 0);
@@ -217,7 +224,7 @@ window.Shop = (() => {
   }
 
   /* ---------- เริ่มซิงก์ / เชื่อมเครื่อง ---------- */
-  const fresh = (dev, no) => ({dev, no, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
+  const fresh = (dev, no) => ({dev, no, v: 2, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
   function leave() { S.sales.forEach(s => delete s.q); S.rentals.forEach(r => delete r.q); delete S.sync; save() }
   const letter = no => no <= 26 ? String.fromCharCode(64 + no) : 'D' + no + '-';
   const myDev = () => Sync.device();
