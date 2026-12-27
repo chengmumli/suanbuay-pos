@@ -25,11 +25,11 @@ const Sync = (() => {
   const active = () => enabled() && !!(st.session && st.session.refresh);
 
   /* ---------- เรียก Supabase ---------- */
-  async function call(path, {method = 'GET', body, auth = true, prefer} = {}) {
+  async function call(path, {method = 'GET', body, auth = true, prefer, timeout = 10000} = {}) {
     const h = {apikey: KEY, 'Content-Type': 'application/json'};
     if (auth) { const t = await token(); if (t) h.Authorization = 'Bearer ' + t }
     if (prefer) h.Prefer = prefer;
-    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 10000);
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), timeout);
     try {
       const r = await fetch(BASE + path, {method, headers: h, body: body == null ? undefined : JSON.stringify(body), signal: ctl.signal, cache: 'no-store'});
       const txt = await r.text(); let data = null; try { data = txt ? JSON.parse(txt) : null } catch (e) { data = txt }
@@ -87,6 +87,7 @@ const Sync = (() => {
         // บิลที่ระบบเคยไม่รับ (เช่น ตอนปิดรับออเดอร์) ลองส่งใหม่เมื่อเปิดรับ
         if (st.open) st.held.filter(h => h.local && !st.outbox.some(j => j.t === 'hold' && j.id === h.id)).forEach(h => st.outbox.push({t: 'hold', id: h.id}));
       }
+      if (window.Shop) await Shop.tick(force);
       net = {ok: true, at: Date.now(), err: ''};
       if (st.menuMain == null) {   // เครื่องแรกที่เข้าสู่ระบบ (ยังไม่มีเมนูบนระบบ) เป็นเครื่องอัปเดตเมนู
         const m = await call('/rest/v1/menu_catalog?id=eq.1&select=updated_at');
@@ -191,15 +192,19 @@ const Sync = (() => {
   /* ---------- รายการสินค้าในเมนูลูกค้า ---------- */
   // เรียกทุกครั้งที่บันทึกข้อมูล: ถ้าสินค้า/หมวด/ราคา/รูปเปลี่ยน จะส่งรายการใหม่ให้เมนู (เฉพาะเครื่องที่ตั้งเป็นเครื่องอัปเดตเมนู)
   function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(36) + ':' + str.length }
-  let menuT = null;
+  let menuT = null, kickT = null;
   function menuTouch(delay = 1500) {
-    if (!enabled() || !st.menuMain) return;
+    if (!enabled() || !st.menuMain || !Shop.ownMenu()) return;   // ซิงก์ทั้งร้านแล้ว: เครื่องที่แก้สินค้าเป็นคนส่งเมนู (menuPush)
     clearTimeout(menuT);
     menuT = setTimeout(() => {
       try { if (hash(JSON.stringify(menuData())) === st.menuHash) return } catch (e) { return }
       if (!st.outbox.some(j => j.t === 'menu')) queue({t: 'menu'});
     }, delay);
   }
+
+  function menuPush() { st.menuHash = ''; if (!st.outbox.some(j => j.t === 'menu')) queue({t: 'menu'}); else keep() }
+  // รหัสประจำเครื่อง ใช้กับการซิงก์ทั้งร้าน
+  function device() { if (!st.dev) { st.dev = 'd' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); keep() } return st.dev }
 
   /* ---------- ออเดอร์ ---------- */
   const who = o => (o.table_no ? 'โต๊ะ ' + o.table_no : '') + (o.customer ? (o.table_no ? ' · ' : '') + o.customer : '') || 'ไม่ระบุโต๊ะ';
@@ -347,7 +352,7 @@ const Sync = (() => {
   }
   function statusLine() {
     const on = net.ok === true, age = net.at ? Math.round((Date.now() - net.at) / 1000) : null;
-    const txt = st.outbox.length ? `รอส่ง ${st.outbox.length} รายการ` : '';
+    const wait = st.outbox.length + (Number(Shop.pending()) || 0), txt = wait ? `รอส่ง ${wait} รายการ` : '';
     return `<div class="kv"><span><span class="tag ${on ? 'out' : 'late'}">${on ? 'ออนไลน์' : (net.err || 'กำลังเชื่อมต่อ…')}</span> ${txt ? `<span class="note">${txt}</span>` : ''}</span><span class="note">${age != null ? 'อัปเดต ' + (age < 10 ? 'เมื่อกี้' : tm(net.at)) : ''}</span></div>`;
   }
   function renderOrders() {
@@ -391,10 +396,10 @@ const Sync = (() => {
       <div class="kv"><span class="m">บัญชีร้าน</span><span>${esc(st.session.email)}</span></div>
       ${enabled() ? statusLine() : ''}
       <div class="kv" style="align-items:center"><span>ระบบออนไลน์ในเครื่องนี้</span><button class="btn ${enabled() ? 'primary' : 'ghost'} sm" data-act="syncon">${enabled() ? 'เปิดอยู่' : 'ปิดอยู่'}</button></div>
-      <p class="note" style="margin:0">ปิดแล้วเครื่องนี้กลับไปทำงานแบบเดิม (ขายได้ปกติ ไม่รับออเดอร์ ไม่ส่งสถานะชุด) เปิดใหม่ได้ทุกเมื่อ ยอดขายยังเก็บในเครื่องเหมือนเดิม</p>
+      <p class="note" style="margin:0">ปิดแล้วเครื่องนี้กลับไปทำงานแบบเดิม (ขายได้ปกติ ไม่รับออเดอร์ ไม่ส่งสถานะชุด) เปิดใหม่ได้ทุกเมื่อ${Shop.joined() ? ' ยอดขายระหว่างปิดจะส่งให้ตอนเปิด' : ' ยอดขายยังเก็บในเครื่องเหมือนเดิม'}</p>
       ${enabled() ? `<div class="kv" style="align-items:center"><span>รับออเดอร์จากเมนูลูกค้า (ทั้งร้าน)</span><button class="btn ${st.open !== false ? 'primary' : 'ghost'} sm" data-act="syncopen">${st.open !== false ? 'เปิดรับอยู่' : 'ปิดรับอยู่'}</button></div>
       <p class="note" style="margin:0">ปิดรับแล้ว เมนูลูกค้าจะกลับไปเป็นแบบเลือกแล้วโชว์หน้าจอให้พนักงาน</p>` : ''}
-      ${enabled() ? `<div class="kv" style="align-items:center"><span>ใช้เครื่องนี้อัปเดตเมนูลูกค้า</span><button class="btn ${st.menuMain ? 'primary' : 'ghost'} sm" data-act="syncmenu">${st.menuMain ? 'เปิดอยู่' : 'ปิดอยู่'}</button></div>
+      ${enabled() && Shop.ownMenu() ? `<div class="kv" style="align-items:center"><span>ใช้เครื่องนี้อัปเดตเมนูลูกค้า</span><button class="btn ${st.menuMain ? 'primary' : 'ghost'} sm" data-act="syncmenu">${st.menuMain ? 'เปิดอยู่' : 'ปิดอยู่'}</button></div>
       <p class="note" style="margin:0">เพิ่ม แก้ ลบสินค้าหรือหมวดในเครื่องนี้ เมนูลูกค้าจะเปลี่ยนตามเองใน 1 นาที ควรเปิดเครื่องเดียว (เครื่องที่ใช้แก้สินค้า) เพราะแต่ละเครื่องยังมีรายการสินค้าของตัวเอง</p>` : ''}
       <button class="btn ghost" data-act="synclogout">ออกจากระบบในเครื่องนี้</button></div>`;
   }
@@ -443,7 +448,7 @@ const Sync = (() => {
   }
 
   return {
-    active, panel, click, init, costume, goods, menuTouch, busyElsewhere, renderOrders, nextRent, settle, bar, missBox,
+    active, call, device, menuPush, kick: () => { clearTimeout(kickT); kickT = setTimeout(() => poll(true), 150) }, panel, click, init, costume, goods, menuTouch, busyElsewhere, renderOrders, nextRent, settle, bar, missBox,
     billWho: () => bill ? bill.who : '',
     showTab: () => active(),
     count: () => active() ? st.orders.length : 0,
