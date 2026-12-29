@@ -368,6 +368,9 @@ function seedShop(){
     S.products.push({id:uid(),cat:c.id,name:c.name,price:0,stock:1,deposit:0,code,img:'img/rent/'+code+'.jpg'})}});
   S.seedV=SEED_V;save();
 }
+/* ช่องเช่าชุด: ปิดไว้ตามที่ร้านขอ (ข้อมูลชุดและประวัติเช่ายังอยู่ครบ) เปลี่ยนเป็น true เพื่อเอากลับมา
+   ถ้ายังมีชุดค้างคืน แท็บเช่าชุดจะโผล่ให้คืนมัดจำก่อน แล้วหายไปเอง */
+const RENT_UI=false;
 const isRent=cat=>cat==='rent'||!!CATS[cat]?.rent;
 /* ---------- ร้านค้า: หมวดหนึ่งอยู่ได้ร้านเดียว (cat.shop = รหัสร้าน, cat.shopName = ชื่อ) ซิงก์ไปกับหมวด
    แต่ละเครื่องเลือกร้านของตัวเอง เก็บแยกต่อเครื่อง ว่าง = เครื่องเจ้าของ เห็นทุกร้าน ---------- */
@@ -377,9 +380,9 @@ function shopList(){const m=new Map();(S.cats||[]).forEach(c=>{if(c.shop&&!m.has
 const curShop=()=>shopList().some(s=>s.id===myShop)?myShop:'';
 const shopName=id=>shopList().find(s=>s.id===id)?.name||'';
 const catShop=id=>CATS[id]?.shop||'';
-const seeCat=id=>{const m=curShop();return !m||catShop(id)===m};
+const seeCat=id=>{const m=curShop();return (RENT_UI||!isRent(id))&&(!m||catShop(id)===m)};
 const visCats=()=>Object.entries(CATS).filter(([k])=>seeCat(k));
-const visProds=()=>{const m=curShop();return m?S.products.filter(p=>catShop(p.cat)===m):S.products};
+const visProds=()=>S.products.filter(p=>seeCat(p.cat));
 // ร้านของรายการที่ขาย/เช่าไปแล้ว: ยึดหมวดปัจจุบัน ถ้าหมวดถูกลบหรือเป็นของนอกเมนู ใช้ร้านที่จดไว้ตอนขาย
 const soldShop=i=>catShop(i.cat)||i.shop||'';
 const rentCat=r=>{const c=prod(r.pid)?.cat||r.cat;return CATS[c]?c:'rent'};
@@ -438,7 +441,7 @@ const ICON={
   set:'<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
 };
 // ร้านที่ไม่มีหมวดเช่า ไม่ต้องเห็นแท็บเช่าชุด
-const showRent=()=>!curShop()||visCats().some(([k])=>isRent(k))||S.rentals.some(r=>r.status==='out'&&rentShop(r)===curShop());
+const showRent=()=>!RENT_UI?S.rentals.some(r=>r.status==='out'&&seeRent(r)):!curShop()||visCats().some(([k])=>isRent(k))||S.rentals.some(r=>r.status==='out'&&rentShop(r)===curShop());
 function renderTabs(){
   const outs=S.rentals.filter(r=>r.status==='out'&&seeRent(r)), out=outs.length, late=outs.filter(r=>Date.now()>dueOf(r)).length;
   const t=[['sell','ขาย'],...(Sync.showTab()?[['orders','ออเดอร์']]:[]),...(showRent()?[['rent','เช่าชุด']]:[]),['stock','สต็อก'],['sum','สรุปยอด'],['set','ตั้งค่า']];
@@ -476,7 +479,7 @@ function renderSell(){
   const list=sorted(visProds());
   const chips=[['all','ทั้งหมด','var(--ink)'],...visCats().map(([k,c])=>[k,c.name,c.color])];
   return `<div class="sell"><div>${Shop.strip()}${Sync.bar()}
-    ${searchBox('ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย')}<div class="sellbar">${clearBtn()}${sortBox()}</div>
+    ${searchBox(RENT_UI?'ค้นหาชื่อหรือรหัส เช่น H01, บ๊วย':'ค้นหาสินค้า เช่น บ๊วย')}<div class="sellbar">${clearBtn()}${sortBox()}</div>
     <div class="chips" role="group" aria-label="หมวดสินค้า">${chips.map(([k,n,c])=>`<button class="chip" data-filter="${k}" aria-pressed="${filter===k}">${k!=='all'?`<span class="dot" style="background:${c}"></span>`:''}${n}</button>`).join('')}</div>
     <div class="grid">${list.map(p=>{
       const inCart=cart.find(c=>c.pid===p.id)?.qty||0;
@@ -504,7 +507,7 @@ function renderRent(){
     return `<div class="rent"><div><span class="who">${esc(r.customer||'ไม่ระบุชื่อ')}</span> <span class="tag ${over?'late':'out'}">${over?'ครบเวลาแล้ว':'กำลังเช่า'}</span> <span class="cd" data-due="${dueOf(r)}"></span></div>
     <button class="btn primary" data-return="${r.id}" style="grid-row:span 2">คืนชุด</button>
     <div class="meta num">${esc(r.name)} × ${r.qty} · ออก ${tm(r.time)} · ครบ ${tm(dueOf(r))} · มัดจำ ${baht(r.deposit*r.qty)}${r.phone?` · ${esc(r.phone)}`:''}</div></div>`}).join(''):`<div class="empty">ไม่มีชุดค้างคืน</div>`}
-    <p class="note">เริ่มเช่าชุดใหม่ได้จากหน้า "ขาย" หมวดเช่าชุด</p></div>
+    ${RENT_UI?'<p class="note">เริ่มเช่าชุดใหม่ได้จากหน้า "ขาย" หมวดเช่าชุด</p>':''}</div>
   <div class="panel"><h2>คืนแล้ววันนี้</h2>${back.length?back.map(r=>`<div class="rent"><div><span class="who">${esc(r.customer||'ไม่ระบุชื่อ')}</span> <span class="tag back">คืนแล้ว</span></div>
     <div class="num" style="grid-row:span 2;text-align:right">คืนมัดจำ<br>${baht(r.deposit*r.qty-(r.deduct||0))}</div>
     <div class="meta num">${esc(r.name)} × ${r.qty} · ${tm(r.time)}–${tm(r.returnTime)}${r.deduct?` · หัก ${baht(r.deduct)}`:''}</div></div>`).join(''):`<div class="empty">ยังไม่มี</div>`}</div>`;
@@ -539,7 +542,7 @@ function renderStock(){
   return `<div class="panel"><div class="panelhd"><h2 style="margin:0">สินค้าและสต็อก</h2><span style="display:flex;gap:8px"><button class="btn ghost" data-act="cats">หมวด</button><button class="btn primary" data-act="newprod">+ เพิ่มสินค้า</button></span></div>${searchBox('ค้นหาสินค้าในสต็อก')}${sortBox()}<div class="empty" id="noresult" hidden></div>${visCats().map(([k,c])=>`<div class="stockgroup"><h3>${c.name}</h3>${sorted(S.products.filter(p=>p.cat===k)).map(p=>
     `<div class="stockrow" data-q="${esc(qKey(p))}"><span class="th" style="--c:${c.color}">${p.img?`<img src="${p.img}" alt="">`:''}</span><button class="editbtn" data-edit="${p.id}"><div>${p.code?esc(p.code)+' ':''}${esc(p.name)}</div><div class="sub num">${baht(p.price)}${p.deposit?` · มัดจำ ${baht(p.deposit)}`:''} · <span style="color:var(--plum)">แก้ไข</span></div></button>
     <div class="step"><button data-sdec="${p.id}" aria-label="ลดสต็อก">−</button><span class="num" style="min-width:34px;${p.stock<=3?'color:var(--warn);font-weight:600':''}">${Math.max(0,p.stock)}</span><button data-sinc="${p.id}" aria-label="เพิ่มสต็อก">+</button></div></div>`).join('')}</div>`).join('')}
-  <p class="note">แตะชื่อสินค้าเพื่อใส่รูป แก้ราคา หรือลบสินค้า ขายแล้วระบบตัดสต็อกให้เอง ปุ่ม + − ใช้ตอนเติมของหรือนับของจริงไม่ตรง ชุดเช่าจะนับเฉพาะชุดที่ว่างอยู่</p></div>`;
+  <p class="note">แตะชื่อสินค้าเพื่อใส่รูป แก้ราคา หรือลบสินค้า ขายแล้วระบบตัดสต็อกให้เอง ปุ่ม + − ใช้ตอนเติมของหรือนับของจริงไม่ตรง${RENT_UI?' ชุดเช่าจะนับเฉพาะชุดที่ว่างอยู่':''}</p></div>`;
 }
 
 /* ---------- Summary ---------- */
@@ -568,20 +571,21 @@ function renderSum(){
   const list=shopList(), me=curShop(); let shop=me||sumShop; if(!list.length||(shop&&!list.some(s=>s.id===shop)))shop=null;
   const old=Shop.history(sumDay?parseDay(sumDay):new Date())||null; const d=daySummary(old,shop); const max=Math.max(1,...Object.values(d.byCat));
   const held=S.rentals.filter(r=>r.status==='out'&&(shop===null||rentShop(r)===shop)).reduce((a,r)=>a+r.deposit*r.qty,0);
+  const nRent=d.rents.filter(r=>onDay(r.time)).length;   // ปิดช่องเช่าแล้ว: โชว์เรื่องเช่าเฉพาะวันที่มีรายการจริง
   // เครื่องเจ้าของ: เลือกดูทีละร้าน และตารางยอดแยกร้าน
   const chips=list.length&&!me?`<div class="chips" role="group" aria-label="ร้าน">${[[null,'ทุกร้าน'],...list.map(s=>[s.id,s.name]),['','ยังไม่จัดร้าน']].map(([id,n])=>`<button class="chip" data-sumshop="${id===null?'*':id}" aria-pressed="${shop===id}">${esc(n)}</button>`).join('')}</div>`:'';
   const split=chips&&shop===null?`<div class="panel"><h2>ยอดแยกร้าน${dayWord()}</h2>${[...list,{id:'',name:'ยังไม่จัดร้าน'}].map(s=>({...s,d:daySummary(old,s.id)})).filter(s=>s.id||s.d.tx.length).map(s=>`<div class="kv"><span>${esc(s.name)} <span class="note num">เงินสด ${baht(s.d.byMethod.cash)} · พร้อมเพย์ ${baht(s.d.byMethod.pp)}</span></span><b class="num">${baht(s.d.revenue)}</b></div>`).join('')}<p class="note" style="margin-bottom:0">ยอดด้านขวาไม่รวมมัดจำ ส่วนเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว</p></div>`:'';
   return dayNav()+chips+Shop.histNote(old)+`<div class="cols"><div class="panel"><div class="note">รายได้${dayWord()} (ไม่รวมมัดจำ)</div><div class="hero-num num">${baht(d.revenue)}</div>
-    <div class="note num">${d.sales.length} บิลขาย · ${d.rents.filter(r=>onDay(r.time)).length} รายการเช่า</div>
-    <div style="margin-top:14px">${[...Object.entries(CATS).filter(([k])=>k in d.byCat),...(d.byCat[EXTRA_CAT]?[[EXTRA_CAT,{name:EXTRA_NAME,color:'var(--muted)'}]]:[])].map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
+    <div class="note num">${d.sales.length} บิลขาย${RENT_UI||nRent?` · ${nRent} รายการเช่า`:''}</div>
+    <div style="margin-top:14px">${[...Object.entries(CATS).filter(([k])=>k in d.byCat&&(RENT_UI||!isRent(k)||d.byCat[k])),...(d.byCat[EXTRA_CAT]?[[EXTRA_CAT,{name:EXTRA_NAME,color:'var(--muted)'}]]:[])].map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
   <div class="panel"><h2>เงินเข้าจริง${dayWord()}</h2>
     <div class="kv"><span>เงินสดในลิ้นชัก</span><b class="num">${baht(d.byMethod.cash)}</b></div>
     <div class="kv"><span>พร้อมเพย์</span><b class="num">${baht(d.byMethod.pp)}</b></div>
-    <hr style="border:0;border-top:1px solid var(--line);margin:10px 0">
+    ${RENT_UI||d.depIn||d.depOut||held?`<hr style="border:0;border-top:1px solid var(--line);margin:10px 0">
     <div class="kv"><span class="m">รับมัดจำ</span><span class="num">${baht(d.depIn)}</span></div>
     <div class="kv"><span class="m">คืนมัดจำ</span><span class="num">−${baht(d.depOut)}</span></div>
     <div class="kv"><span class="m">มัดจำที่ยังถืออยู่</span><span class="num">${baht(held)}</span></div>
-    <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>
+    <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p>`:''}</div></div>
   ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?' · <span style="color:var(--plum)">ดูใบเสร็จ</span>':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`;
 }
 
@@ -592,7 +596,7 @@ const LOCKED_VIEWS=['stock','sum','set']; let unlockedUntil=0, pinBuf='', pinBad
 async function hashPin(pin){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('suanbuay:'+pin));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const isLocked=()=>!!S.pinHash&&Date.now()>unlockedUntil;
 function renderLock(){
-  return `<div class="lock"><h2>ใส่ PIN เจ้าของ</h2><p class="note" style="margin:0">หน้านี้สำหรับเจ้าของร้าน คนช่วยขายใช้หน้าขายและเช่าชุดได้ตามปกติ</p>
+  return `<div class="lock"><h2>ใส่ PIN เจ้าของ</h2><p class="note" style="margin:0">หน้านี้สำหรับเจ้าของร้าน คนช่วยขายใช้หน้าขาย${RENT_UI?'และเช่าชุด':''}ได้ตามปกติ</p>
   <div class="pindots ${pinBad?'bad':''}">${[0,1,2,3].map(i=>`<span class="${pinBuf.length>i?'on':''}"></span>`).join('')}</div>
   <div class="pad">${['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k=>k?`<button data-pin="${k}" aria-label="${k==='⌫'?'ลบ':k}">${k}</button>`:'<span></span>').join('')}</div>
   <button class="linkbtn" data-act="forgotpin">ลืม PIN</button></div>`;
@@ -607,10 +611,10 @@ function pinPanel(){
 function shopPanel(){
   const list=shopList(), me=curShop();
   if(!list.length)return `<div class="panel stack"><h2>ร้านค้า</h2><p class="note" style="margin:0">มีหลายร้านในสวน? แบ่งหมวดสินค้าเป็นร้าน แล้วให้แต่ละเครื่องเห็นเฉพาะร้านตัวเอง</p><button class="btn primary" data-act="shops">จัดร้าน</button></div>`;
-  const free=S.cats.filter(c=>!c.shop);
+  const free=S.cats.filter(c=>!c.shop&&(RENT_UI||!isRent(c.id)));
   return `<div class="panel stack"><h2>ร้านค้า</h2><span class="note">เครื่องนี้ใช้ขายของร้าน</span>
     <div class="hours">${[{id:'',name:'ทุกร้าน (เจ้าของ)'},...list].map(s=>`<button data-myshop="${esc(s.id)}" aria-pressed="${me===s.id}">${esc(s.name)}</button>`).join('')}</div>
-    <p class="note" style="margin:0">เลือกแล้ว หน้าขาย สต็อก เช่าชุด ออเดอร์ และสรุปยอดในเครื่องนี้จะมีเฉพาะของร้านนั้น</p>
+    <p class="note" style="margin:0">เลือกแล้ว หน้าขาย สต็อก ${RENT_UI?'เช่าชุด ':''}ออเดอร์ และสรุปยอดในเครื่องนี้จะมีเฉพาะของร้านนั้น</p>
     ${S.pinHash?'':'<div class="warnbox">เครื่องนี้ยังไม่ตั้ง PIN พนักงานเปลี่ยนร้านเองได้ ตั้ง PIN ที่ด้านบนของหน้านี้</div>'}
     ${free.length?`<div class="warnbox">หมวดที่ยังไม่จัดร้าน: ${free.map(c=>esc(c.name)).join(', ')} เครื่องของร้านจะไม่เห็นหมวดนี้</div>`:''}
     ${Shop.joined()?'':'<div class="warnbox">เครื่องนี้ยังไม่ได้ซิงก์ทั้งร้าน การจัดร้านจะอยู่แค่เครื่องนี้</div>'}
@@ -624,7 +628,7 @@ function shopSheet(){
   const D=shopDraft, y=$('.sheet')?.scrollTop||0;
   openSheet(head('จัดร้าน','ใส่ชื่อร้าน แล้วแตะหมวดที่ร้านนั้นขาย หนึ่งหมวดอยู่ได้ร้านเดียว')+`<div class="stack">
     ${D.list.map(s=>`<div class="stack" style="gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)"><div class="catrow" style="grid-template-columns:minmax(0,1fr) auto"><input id="shop-${esc(s.id)}" value="${esc(s.name)}" maxlength="30" aria-label="ชื่อร้าน" autocomplete="off"><button class="btn ghost sm" data-delshop="${esc(s.id)}">ลบ</button></div>
-      <div class="catmeta">${S.cats.map(c=>{const o=D.of[c.id];return `<button class="chiptog" data-shopcat="${esc(s.id)}|${esc(c.id)}" aria-pressed="${o===s.id}" ${o&&o!==s.id?'style="opacity:.45"':''}>${o===s.id?'✓ ':''}${esc(c.name)}</button>`}).join('')}</div></div>`).join('')}
+      <div class="catmeta">${S.cats.filter(c=>RENT_UI||!isRent(c.id)).map(c=>{const o=D.of[c.id];return `<button class="chiptog" data-shopcat="${esc(s.id)}|${esc(c.id)}" aria-pressed="${o===s.id}" ${o&&o!==s.id?'style="opacity:.45"':''}>${o===s.id?'✓ ':''}${esc(c.name)}</button>`}).join('')}</div></div>`).join('')}
     <p class="note" style="margin:0">หมวดสีจางอยู่กับร้านอื่น แตะเพื่อย้ายมาร้านนี้ ร้านที่ไม่มีหมวดเลยจะไม่ถูกบันทึก</p>
     <button class="btn ghost" data-act="addshop">+ เพิ่มร้าน</button>
     <button class="btn primary block" data-act="saveshops">บันทึก</button></div>`);
@@ -653,12 +657,12 @@ function renderSet(){
   <div class="panel stack"><h2>ใบเสร็จ</h2>
     <div class="kv" style="align-items:center"><span>เปิดหน้าบันทึกรูปทันทีหลังรับเงิน</span><button class="btn ${S.autoSave!==false?'primary':'ghost'} sm" data-act="autosave">${S.autoSave!==false?'เปิดอยู่':'ปิดอยู่'}</button></div>
     <p class="note" style="margin:0">iPhone ไม่อนุญาตให้เว็บแอปบันทึกรูปเองเงียบๆ แอปจะเปิดหน้าแชร์ขึ้นมาให้ แตะ "บันทึกรูปภาพ" ครั้งเดียว ถ้าหน้าแชร์ไม่ขึ้นเอง ให้กดปุ่ม "บันทึกลงรูปภาพ" ใต้ใบเสร็จ</p></div>
-  <div class="panel stack"><h2>เวลาเช่าชุด</h2>
+  ${RENT_UI?`<div class="panel stack"><h2>เวลาเช่าชุด</h2>
     <label class="f">เวลาเช่าเริ่มต้น (ชั่วโมง)<input id="rhours" inputmode="decimal" value="${esc(S.rentHours)}"></label>
     <p class="note" style="margin:0">ตอนเช่าเปลี่ยนเวลาเป็นรายคนได้ พอครบเวลาจะมีแถบแจ้งเตือนพร้อมเสียง</p>
-    <button class="btn primary" data-act="saverh">บันทึกเวลาเช่า</button></div>
+    <button class="btn primary" data-act="saverh">บันทึกเวลาเช่า</button></div>`:''}
   <div class="panel stack"><h2>หมวดสินค้า</h2>
-    <p class="note" style="margin:0">มี ${S.cats.length} หมวด: ${S.cats.map(c=>esc(c.name)).join(', ')}</p>
+    <p class="note" style="margin:0">มี ${visCats().length} หมวด: ${visCats().map(([,c])=>esc(c.name)).join(', ')}</p>
     <button class="btn primary" data-act="cats">จัดการหมวด (เพิ่ม แก้ชื่อ ลบ สลับลำดับ)</button></div>
   <div class="panel stack"><h2>เมนูลูกค้า (สแกน QR)</h2>
     <p class="note" style="margin:0">ลูกค้าสแกน QR ที่โต๊ะ ดูรูป ราคา แล้วเลือกรายการโชว์พนักงาน เมนูใช้สินค้า ราคา และรูปจากแอปนี้ ลิงก์ที่ลูกค้าเห็นคือ suanbuay-ulong.pages.dev/menu/</p>
@@ -751,11 +755,11 @@ function editSheet(){
 }
 let catDel=null;
 function catSheet(){
-  openSheet(head('หมวดสินค้า','แตะ ↑ ↓ เพื่อสลับลำดับ แก้ชื่อแล้วกดบันทึก เปิด "เช่า" สำหรับหมวดที่เก็บมัดจำ')+`<div class="stack">
+  openSheet(head('หมวดสินค้า','แตะ ↑ ↓ เพื่อสลับลำดับ แก้ชื่อแล้วกดบันทึก'+(RENT_UI?' เปิด "เช่า" สำหรับหมวดที่เก็บมัดจำ':''))+`<div class="stack">
     ${S.cats.filter(c=>seeCat(c.id)).map((c,i,vis)=>{const n=S.products.filter(p=>p.cat===c.id).length,rent=isRent(c.id);return `<div class="catrow catrow2"><span class="dot" style="background:${c.color}"></span>
       <input id="cat-${c.id}" value="${esc(c.name)}" aria-label="ชื่อหมวด" autocomplete="off">
-      <button class="btn ghost sm" data-delcat="${c.id}" ${S.cats.length<=1?'disabled':''}>ลบ</button>
-      <div class="catmeta"><span class="note">${n} รายการ</span><button class="chiptog" data-catrent="${c.id}" aria-pressed="${rent}" ${c.id==='rent'?'disabled':''}>${rent?'✓ ':''}หมวดเช่า (มีมัดจำ)</button><span class="catmove"><button data-catup="${c.id}" aria-label="เลื่อน ${esc(c.name)} ขึ้น" ${i?'':'disabled'}>↑</button><button data-catdown="${c.id}" aria-label="เลื่อน ${esc(c.name)} ลง" ${i<vis.length-1?'':'disabled'}>↓</button></span></div></div>`}).join('')}
+      <button class="btn ghost sm" data-delcat="${c.id}" ${vis.length<=1?'disabled':''}>ลบ</button>
+      <div class="catmeta"><span class="note">${n} รายการ</span>${RENT_UI?`<button class="chiptog" data-catrent="${c.id}" aria-pressed="${rent}" ${c.id==='rent'?'disabled':''}>${rent?'✓ ':''}หมวดเช่า (มีมัดจำ)</button>`:''}<span class="catmove"><button data-catup="${c.id}" aria-label="เลื่อน ${esc(c.name)} ขึ้น" ${i?'':'disabled'}>↑</button><button data-catdown="${c.id}" aria-label="เลื่อน ${esc(c.name)} ลง" ${i<vis.length-1?'':'disabled'}>↓</button></span></div></div>`}).join('')}
     <button class="btn ghost" data-act="addcat">+ เพิ่มหมวด</button>
     <button class="btn primary block" data-act="savecats">บันทึก</button></div>`);
 }
@@ -969,7 +973,7 @@ document.addEventListener('click',e=>{
     case 'extrasave': saveExtra();break;
     case 'clearcart': {const old=cart;cart=[];clearedCart=old;render();toast('ล้างตะกร้าแล้ว');break}
     case 'undoclear': cart=(clearedCart||[]).filter(c=>cartItem(c)?.stock>0).map(c=>({...c,qty:Math.min(c.qty,cartItem(c).stock)}));clearedCart=null;render();break;
-    case 'newprod': edForm={cat:filter!=='all'?filter:visCats()[0][0],name:'',price:'',stock:'',deposit:'',code:'',img:''};delArmed=false;editSheet();break;
+    case 'newprod': if(!visCats().length){toast('เพิ่มหมวดสินค้าก่อน');break}edForm={cat:filter!=='all'?filter:visCats()[0][0],name:'',price:'',stock:'',deposit:'',code:'',img:''};delArmed=false;editSheet();break;
     case 'rmimg': keepEd();edForm.img='';editSheet();break;
     case 'saveprod': {
       keepEd();const name=(edForm.name||'').trim(),price=Number(edForm.price),stock=Math.floor(Number(edForm.stock)||0);
