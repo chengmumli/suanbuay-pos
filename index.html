@@ -544,36 +544,50 @@ function renderStock(){
 }
 
 /* ---------- Summary ---------- */
+/* ล้างยอดวันนี้: ไม่ลบบิล แต่จด "จุดล้าง" ไว้ใน S.sales ({clear:true, shop, items:[]}) รายการของวันนั้นที่เกิดก่อนจุดล้างจะไม่ถูกนับ
+   shop: null = ทุกร้าน, รหัสร้าน/'' = เฉพาะที่เลือกดูอยู่ เอายอดกลับ = จดอีกรายการ {undo: รหัสจุดล้าง}
+   เป็นรายการใน sales จึงซิงก์ไปทุกเครื่องได้เอง สต็อก ชุดที่ยังไม่คืน และเลขใบเสร็จไม่ถูกแตะ */
+function clearMarks(sales){const off=new Set(sales.map(s=>s.undo).filter(Boolean));return sales.filter(s=>s.clear&&!off.has(s.id))}
+const isCleared=(marks,t,shop)=>marks.some(m=>t<=m.time&&dayKey(new Date(t))===dayKey(new Date(m.time))&&(m.shop==null||m.shop===shop));
+function sumScope(){const list=shopList(),shop=curShop()||sumShop;return !list.length||(shop&&!list.some(s=>s.id===shop))?null:shop}
+const lastClear=()=>{const shop=sumScope();return clearMarks(S.sales).filter(m=>isToday(m.time)&&(m.shop??null)===shop).sort((a,b)=>b.time-a.time)[0]};
+const CLEAR_TAPS=3; let clearTap={n:0,shop:null,timer:0}, clearedAt=0;
+function clearBox(d,shop){
+  if(dayKey(new Date())!==(sumDay||dayKey(new Date())))return '';
+  const left=clearTap.n&&clearTap.shop===shop?CLEAR_TAPS-clearTap.n:0, name=shop===null?(shopList().length?'ทุกร้าน':''):shop?shopName(shop):'ยังไม่จัดร้าน';
+  const btn=d.tx.length?`<button class="btn softred block" data-act="clearday">${left?`กดอีก ${left} ครั้งเพื่อล้าง`:`ล้างยอดวันนี้${name?` (${esc(name)})`:''}`}</button>`:'';
+  const undo=lastClear()?'<button class="btn ghost block" data-act="unclearday">เอายอดที่ล้างกลับคืน</button>':'';
+  return btn||undo?`<div class="panel stack">${btn}${undo}<p class="note" style="margin:0">กด 3 ครั้งติดกันเพื่อล้าง ยอดจะเริ่มนับใหม่จาก 0${Shop.joined()?' ทุกเครื่อง':''} สต็อกและชุดที่ยังไม่คืนไม่เปลี่ยน</p></div>`:'';
+}
 // shop: null = ทุกร้าน, รหัสร้าน = เฉพาะร้านนั้น, '' = รายการที่ยังไม่จัดร้าน (บิลที่มีของหลายร้านจะแบ่งตามรายการ)
 function daySummary(old,shop=null){
-  const src0=old||S, mine=x=>shop===null||x===shop;
+  const src0=old||S, mine=x=>shop===null||x===shop, marks=clearMarks(src0.sales);
   const src={rentals:src0.rentals.filter(r=>mine(rentShop(r)))};
-  const sales=src0.sales.filter(s=>onDay(s.time)).map(s=>{if(shop===null)return s;const items=s.items.filter(i=>mine(soldShop(i)));return {...s,items,total:items.reduce((a,i)=>a+i.price*i.qty,0)}}).filter(s=>s.items.length);
+  const sales=src0.sales.filter(s=>onDay(s.time)).map(s=>{if(shop===null&&!marks.length)return s;const items=s.items.filter(i=>mine(soldShop(i))&&!isCleared(marks,s.time,soldShop(i)));return {...s,items,total:items.reduce((a,i)=>a+i.price*i.qty,0)}}).filter(s=>s.items.length);
   const byCat=Object.fromEntries(Object.keys(CATS).filter(k=>mine(catShop(k))).map(k=>[k,0])), byMethod={cash:0,pp:0};
   const addCat=(k,n)=>byCat[k]=(byCat[k]||0)+n;
   sales.forEach(s=>{s.items.forEach(i=>addCat(i.cat,i.price*i.qty));byMethod[s.method]+=s.total});
   let depIn=0,depOut=0;
-  src.rentals.forEach(r=>{
-    if(onDay(r.time)){addCat(rentCat(r),r.fee*r.qty);depIn+=r.deposit*r.qty;byMethod[r.method]+=(r.fee+r.deposit)*r.qty}
-    if(r.status==='returned'&&onDay(r.returnTime)){const ref=r.deposit*r.qty-(r.deduct||0);depOut+=ref;if(r.deduct)addCat(rentCat(r),r.deduct);byMethod[r.refundMethod]-=ref}
-  });
+  const rented=src.rentals.filter(r=>onDay(r.time)&&!isCleared(marks,r.time,rentShop(r))), returned=src.rentals.filter(r=>r.status==='returned'&&onDay(r.returnTime)&&!isCleared(marks,r.returnTime,rentShop(r)));
+  rented.forEach(r=>{addCat(rentCat(r),r.fee*r.qty);depIn+=r.deposit*r.qty;byMethod[r.method]+=(r.fee+r.deposit)*r.qty});
+  returned.forEach(r=>{const ref=r.deposit*r.qty-(r.deduct||0);depOut+=ref;if(r.deduct)addCat(rentCat(r),r.deduct);byMethod[r.refundMethod]-=ref});
   const revenue=Object.values(byCat).reduce((a,b)=>a+b,0);
   const tx=[...sales.map(s=>({t:s.time,label:s.items.map(i=>`${i.name}×${i.qty}`).join(', '),m:s.method,amt:s.total,k:'s:'+s.id})),
-    ...src.rentals.filter(r=>onDay(r.time)).map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
-    ...src.rentals.filter(r=>r.status==='returned'&&onDay(r.returnTime)).map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
+    ...rented.map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
+    ...returned.map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
   ].sort((a,b)=>b.t-a.t);
-  return {sales,byCat,byMethod,depIn,depOut,revenue,tx,rents:src.rentals};
+  return {sales,byCat,byMethod,depIn,depOut,revenue,tx,rented};
 }
 let sumShop=null;
 function renderSum(){
-  const list=shopList(), me=curShop(); let shop=me||sumShop; if(!list.length||(shop&&!list.some(s=>s.id===shop)))shop=null;
+  const list=shopList(), me=curShop(), shop=sumScope();
   const old=Shop.history(sumDay?parseDay(sumDay):new Date())||null; const d=daySummary(old,shop); const max=Math.max(1,...Object.values(d.byCat));
   const held=S.rentals.filter(r=>r.status==='out'&&(shop===null||rentShop(r)===shop)).reduce((a,r)=>a+r.deposit*r.qty,0);
   // เครื่องเจ้าของ: เลือกดูทีละร้าน และตารางยอดแยกร้าน
   const chips=list.length&&!me?`<div class="chips" role="group" aria-label="ร้าน">${[[null,'ทุกร้าน'],...list.map(s=>[s.id,s.name]),['','ยังไม่จัดร้าน']].map(([id,n])=>`<button class="chip" data-sumshop="${id===null?'*':id}" aria-pressed="${shop===id}">${esc(n)}</button>`).join('')}</div>`:'';
   const split=chips&&shop===null?`<div class="panel"><h2>ยอดแยกร้าน${dayWord()}</h2>${[...list,{id:'',name:'ยังไม่จัดร้าน'}].map(s=>({...s,d:daySummary(old,s.id)})).filter(s=>s.id||s.d.tx.length).map(s=>`<div class="kv"><span>${esc(s.name)} <span class="note num">เงินสด ${baht(s.d.byMethod.cash)} · พร้อมเพย์ ${baht(s.d.byMethod.pp)}</span></span><b class="num">${baht(s.d.revenue)}</b></div>`).join('')}<p class="note" style="margin-bottom:0">ยอดด้านขวาไม่รวมมัดจำ ส่วนเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว</p></div>`:'';
   return dayNav()+chips+Shop.histNote(old)+`<div class="cols"><div class="panel"><div class="note">รายได้${dayWord()} (ไม่รวมมัดจำ)</div><div class="hero-num num">${baht(d.revenue)}</div>
-    <div class="note num">${d.sales.length} บิลขาย · ${d.rents.filter(r=>onDay(r.time)).length} รายการเช่า</div>
+    <div class="note num">${d.sales.length} บิลขาย · ${d.rented.length} รายการเช่า</div>
     <div style="margin-top:14px">${[...Object.entries(CATS).filter(([k])=>k in d.byCat),...(d.byCat[EXTRA_CAT]?[[EXTRA_CAT,{name:EXTRA_NAME,color:'var(--muted)'}]]:[])].map(([k,c])=>`<div class="bar"><span>${c.name}</span><div class="track"><div class="fill" style="width:${d.byCat[k]/max*100}%;background:${c.color}"></div></div><span class="num">${baht(d.byCat[k])}</span></div>`).join('')}</div></div>
   <div class="panel"><h2>เงินเข้าจริง${dayWord()}</h2>
     <div class="kv"><span>เงินสดในลิ้นชัก</span><b class="num">${baht(d.byMethod.cash)}</b></div>
@@ -583,7 +597,7 @@ function renderSum(){
     <div class="kv"><span class="m">คืนมัดจำ</span><span class="num">−${baht(d.depOut)}</span></div>
     <div class="kv"><span class="m">มัดจำที่ยังถืออยู่</span><span class="num">${baht(held)}</span></div>
     <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>
-  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?' · <span style="color:var(--plum)">ดูใบเสร็จ</span>':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`;
+  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?' · <span style="color:var(--plum)">ดูใบเสร็จ</span>':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`+clearBox(d,shop);
 }
 
 /* ---------- Settings ---------- */
@@ -866,14 +880,14 @@ function backupStrip(){return `<div class="bkstrip"><div class="msg"><b>ยั�
 function storageUsed(){try{const n=(localStorage.getItem(KEY)||'').length*2;return (n/1048576).toFixed(1)+' จาก ~5 MB'}catch(e){return '-'}}
 const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function salesCsv(){
-  const src=Shop.exportData();
+  const src=Shop.exportData(), marks=clearMarks(src.sales);
   const rows=[['วันที่','เวลา','เลขที่','ประเภท','รายการ','หมวด','จำนวน','ราคาต่อหน่วย','จำนวนเงิน','วิธีจ่าย','ลูกค้า','เบอร์','ร้าน']];
   const d=t=>new Date(t), ds=t=>dayKey(d(t)), ts=t=>tm(t);
-  src.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'','',shopName(soldShop(i))])));
+  src.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.filter(i=>!isCleared(marks,s.time,soldShop(i))).forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'','',shopName(soldShop(i))])));
   src.rentals.slice().sort((a,b)=>a.time-b.time).forEach(r=>{
-    rows.push([ds(r.time),ts(r.time),r.no||r.id,'ค่าเช่า',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',r.qty,r.fee,r.fee*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);
-    rows.push([ds(r.time),ts(r.time),r.no||r.id,'รับมัดจำ',r.name,'มัดจำ',r.qty,r.deposit,r.deposit*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);
-    if(r.status==='returned'){const ref=r.deposit*r.qty-(r.deduct||0);
+    if(!isCleared(marks,r.time,rentShop(r))){rows.push([ds(r.time),ts(r.time),r.no||r.id,'ค่าเช่า',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',r.qty,r.fee,r.fee*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);
+    rows.push([ds(r.time),ts(r.time),r.no||r.id,'รับมัดจำ',r.name,'มัดจำ',r.qty,r.deposit,r.deposit*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);}
+    if(r.status==='returned'&&!isCleared(marks,r.returnTime,rentShop(r))){const ref=r.deposit*r.qty-(r.deduct||0);
       rows.push([ds(r.returnTime),ts(r.returnTime),r.no||r.id,'คืนมัดจำ',r.name,'มัดจำ',r.qty,'',-ref,methodName(r.refundMethod),r.customer,r.phone,shopName(rentShop(r))]);
       if(r.deduct)rows.push([ds(r.returnTime),ts(r.returnTime),r.no||r.id,'หักค่าเสียหาย',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',1,r.deduct,r.deduct,'',r.customer,r.phone,shopName(rentShop(r))])}
   });
@@ -1029,6 +1043,15 @@ document.addEventListener('click',e=>{
     case 'forgotpin': openSheet(head('ลืม PIN','ใส่เบอร์พร้อมเพย์ที่ตั้งไว้ในแอป เพื่อล้าง PIN แล้วตั้งใหม่')+`<div class="stack"><label class="f">เบอร์พร้อมเพย์<input id="fpp" inputmode="numeric" autocomplete="off"></label><button class="btn primary block" data-act="resetpin">ล้าง PIN</button></div>`);break;
     case 'resetpin': {const v=$('#fpp').value.replace(/\D/g,'');if(v&&v===String(S.ppid).replace(/\D/g,'')){S.pinHash='';save();closeSheet();render();toast('ล้าง PIN แล้ว ตั้งใหม่ได้ในหน้าตั้งค่า')}else toast('เบอร์ไม่ตรงกับที่ตั้งไว้');break}
     case 'bksnooze': S.backupSnooze=dayKey(new Date());save();render();break;
+    case 'clearday': {
+      const shop=sumScope(), reset=()=>{clearTimeout(clearTap.timer);clearTap={n:0,shop:null,timer:0}};
+      const n=clearTap.shop===shop?clearTap.n+1:1;reset();
+      if(n<CLEAR_TAPS){clearTap={n,shop,timer:setTimeout(()=>{reset();if(view==='sum')render()},4000)};render();break}
+      const d=daySummary(null,shop);if(!d.tx.length){render();break}
+      // เวลาเครื่องอื่นอาจเดินนำ: จุดล้างต้องไม่ก่อนรายการล่าสุดที่เห็นอยู่
+      S.sales.push({id:uid(),time:Math.max(Date.now(),d.tx[0].t),items:[],total:0,method:'cash',clear:true,shop});
+      clearedAt=Date.now();const ok=save();render();toast(ok?'ล้างยอดวันนี้แล้ว':'พื้นที่เก็บในเครื่องเต็ม ยังไม่ได้บันทึก');break}
+    case 'unclearday': {if(Date.now()-clearedAt<1500)break;/* แตะเกินครั้งที่ 3 ไปโดนปุ่มเอากลับที่ขึ้นมาแทน */const m=lastClear();if(m){S.sales.push({id:uid(),time:m.time,items:[],total:0,method:'cash',undo:m.id});save();toast('เอายอดกลับมาแล้ว')}render();break}
     case 'dtoday': sumDay=null;render();break;
     case 'exportjson': {if(Shop.needFull('exportjson','สำรองข้อมูล'))break;const name=`สำรอง-POS-สวนบ๊วย-${dayKey(new Date())}.json`;
       shareOrDownload(new File([JSON.stringify({app:'suanbuay-pos',v:1,exported:Date.now(),data:Shop.exportData()})],name,{type:'application/json'})).then(ok=>{Shop.doneFull();if(ok){S.lastBackup=Date.now();save();render()}});break}
