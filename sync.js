@@ -102,6 +102,11 @@ const Sync = (() => {
       await flush();
       const orders = await call('/rest/v1/orders?or=(status.eq.new,and(status.eq.accepted,handled_at.is.null))&order=created_at.asc&select=*');
       if (Array.isArray(orders)) setOrders(orders);
+      if (force || n % 3 === 0) {   // เลขบิลล่าสุดของวันนี้ รวมบิลที่จ่ายไปแล้วจากเครื่องอื่น (ไม่มีเน็ตใช้เลขที่เครื่องนี้รู้)
+        const rows = await call('/rest/v1/orders?device=like.' + autoDay() + '*&select=device,customer');
+        if (Array.isArray(rows)) sawNo(rows);
+        const el = $('#hno'); if (el) el.textContent = 'บิล ' + sawNo([]);
+      }
       if (force || n % 3 === 0) {
         const rows = await call('/rest/v1/costume_status?select=code,is_out,rental_id,updated_at&order=updated_at.asc' + (st.since ? '&updated_at=gt.' + encodeURIComponent(st.since) : ''));
         (rows || []).forEach(r => { st.remote[r.code] = {out: r.is_out, rental: r.rental_id, at: r.updated_at}; st.since = r.updated_at });
@@ -380,11 +385,6 @@ const Sync = (() => {
       <label class="f">ชื่อลูกค้า (ถ้ามี)<input id="hname" maxlength="40" autocomplete="off"></label>
       <label class="f">หมายเหตุ (ถ้ามี)<input id="hnote" maxlength="200" autocomplete="off"></label>
       ${open.length ? `<span class="note">หรือเพิ่มในบิลที่เปิดอยู่</span><div class="quick">${open.map(b => `<button data-holdto="${esc(b.id)}">${esc(b.who)}</button>`).join('')}</div>` : ''}</div>`);
-    // ถามเลขล่าสุดของวันนี้จากระบบ รวมบิลที่จ่ายไปแล้วจากเครื่องอื่น (ไม่มีเน็ตใช้เลขที่เครื่องนี้รู้)
-    call('/rest/v1/orders?device=like.' + autoDay() + '*&select=device,customer').then(rows => {
-      if (!Array.isArray(rows)) return;
-      const no = sawNo(rows), el = $('#hno'); keep(); if (el) el.textContent = 'บิล ' + no;
-    }).catch(() => {});
   }
   function hold(table, customer, note, auto) {
     if (!cart.length) return;
@@ -482,7 +482,8 @@ const Sync = (() => {
       case 'billrent': openRent(); return true;
       case 'billnorent': if (bill) { bill.rents = []; render() } return true;
       case 'checkout': return !!bill && openRent();   // ยังมีชุดเช่าในบิล ให้จัดการชุดก่อน
-      case 'hold': holdSheet(); return true;
+      case 'hold': hold('', '', ''); return true;   // กดครั้งเดียว ได้เลขบิลอัตโนมัติ
+      case 'holdmore': holdSheet(); return true;
       case 'holdsave': {
         const v = q => ($(q)?.value || '').trim(), t = v('#htable'), c = v('#hname');
         hold(t, c, v('#hnote')); return true;
