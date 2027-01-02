@@ -676,9 +676,12 @@ function renderSet(){
     <div class="imgpick"><div class="logoprev" ${S.logoWide&&S.logo?'style="width:170px"':''}>${S.logo?`<img src="${S.logo}" alt="โลโก้ร้าน">`:'<span class="note">ยังไม่มี</span>'}</div>
       <div class="stack" style="gap:8px;flex:1"><label class="btn ghost" for="logoimg">${S.logo?'เปลี่ยนโลโก้':'ใส่โลโก้'}</label>${S.logo?'<button class="btn ghost" data-act="rmlogo">ใช้ดอกบ๊วยกับชื่อตัวหนังสือแทน</button>':''}${S.logo!==SHOP_LOGO?'<button class="btn ghost" data-act="deflogo">ใช้โลโก้สวนบ๊วย</button>':''}<input id="logoimg" class="vh" type="file" accept="image/*"></div></div>
     <p class="note" style="margin:0">โลโก้จะขึ้นที่หัวแอปและบนใบเสร็จ ใช้รูปพื้นใสหรือพื้นขาวจะสวยที่สุด</p></div>
-  <div class="panel stack"><h2>ใบเสร็จ</h2>
-    <div class="kv" style="align-items:center"><span>เปิดหน้าบันทึกรูปทันทีหลังรับเงิน</span><button class="btn ${S.autoSave!==false?'primary':'ghost'} sm" data-act="autosave">${S.autoSave!==false?'เปิดอยู่':'ปิดอยู่'}</button></div>
-    <p class="note" style="margin:0">iPhone ไม่อนุญาตให้เว็บแอปบันทึกรูปเองเงียบๆ แอปจะเปิดหน้าแชร์ขึ้นมาให้ แตะ "บันทึกรูปภาพ" ครั้งเดียว ถ้าหน้าแชร์ไม่ขึ้นเอง ให้กดปุ่ม "บันทึกลงรูปภาพ" ใต้ใบเสร็จ</p></div>
+  <div class="panel stack"><h2>สลิป (ใบเสร็จ) หลังรับเงิน</h2>
+    <div class="seg"><button data-act="slipon" aria-pressed="${!S.noSlip}">บันทึกสลิป</button><button data-act="slipoff" aria-pressed="${!!S.noSlip}">ไม่ต้องบันทึก</button></div>
+    ${S.noSlip?`<p class="note" style="margin:0">รับเงินแล้วกลับหน้าขายทันที ไม่มีสลิปขึ้นมา ยอดขายยังบันทึกตามปกติ ถ้าลูกค้าขอสลิป ไปที่หน้าสรุปยอด แล้วแตะรายการนั้น</p>`
+    :`<div class="kv" style="align-items:center"><span>เปิดหน้าบันทึกรูปทันทีหลังรับเงิน</span><button class="btn ${S.autoSave!==false?'primary':'ghost'} sm" data-act="autosave">${S.autoSave!==false?'เปิดอยู่':'ปิดอยู่'}</button></div>
+    <p class="note" style="margin:0">iPhone ไม่อนุญาตให้เว็บแอปบันทึกรูปเองเงียบๆ แอปจะเปิดหน้าแชร์ขึ้นมาให้ แตะ "บันทึกรูปภาพ" ครั้งเดียว ถ้าหน้าแชร์ไม่ขึ้นเอง ให้กดปุ่ม "บันทึกลงรูปภาพ" ใต้ใบเสร็จ</p>`}
+    <p class="note" style="margin:0">ตั้งแยกได้แต่ละเครื่อง</p></div>
   <div class="panel stack"><h2>เวลาเช่าชุด</h2>
     <label class="f">เวลาเช่าเริ่มต้น (ชั่วโมง)<input id="rhours" inputmode="decimal" value="${esc(S.rentHours)}"></label>
     <p class="note" style="margin:0">ตอนเช่าเปลี่ยนเวลาเป็นรายคนได้ พอครบเวลาจะมีแถบแจ้งเตือนพร้อมเสียง</p>
@@ -922,6 +925,11 @@ async function shareReceipt(silent){
   }catch(e){if(e&&e.name==='AbortError')return}
   if(!silent)toast('กดค้างที่รูปใบเสร็จ แล้วเลือก "บันทึกไปยังรูปภาพ"');
 }
+/* หลังรับเงิน: เปิดสลิป หรือแค่แจ้งว่ารับเงินแล้ว ตามที่ตั้งไว้ในเครื่องนี้ (S.noSlip) */
+function afterPaid(r){
+  if(!S.noSlip)return openReceipt(r,true);
+  toast(`รับเงินแล้ว ${baht(r.total)}${r.change>0?` · เงินทอน ${baht(r.change)}`:''}`);
+}
 function openReceipt(r,auto){
   openSheet(head('ใบเสร็จ','เลขที่ '+esc(r.no))+`<div class="stack"><div class="rcpt" id="rcpt"><div class="note">กำลังสร้างใบเสร็จ…</div></div>
     <p class="note" style="margin:0">แตะ "บันทึกลงรูปภาพ" แล้วเลือก "บันทึกรูปภาพ" หรือแชร์ส่งลูกค้าทาง LINE ดูย้อนหลังได้ที่หน้าสรุปวันนี้</p>
@@ -1020,14 +1028,15 @@ document.addEventListener('click',e=>{
       const items=cart.map(c=>{const p=cartItem(c);p.stock-=c.qty;const sh=catShop(p.cat)||c.shop||curShop();return {pid:p.id,name:p.name,cat:p.cat,price:p.price,qty:c.qty,...(sh?{shop:sh}:{})}});
       const total=items.reduce((a,b)=>a+b.price*b.qty,0);
       const sale={id:uid(),no:nextNo(),time:Date.now(),items,total,method:pay.method,received:Number(pay.received)||total};
-      S.sales.push(sale);cart=[];save();Sync.settle();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();openReceipt(saleRcpt(sale),true);break}
+      S.sales.push(sale);cart=[];save();Sync.settle();Sync.goods(items.map(i=>prod(i.pid)));closeSheet();render();afterPaid(saleRcpt(sale));break}
     case 'rentpaid': {
       keepRentInputs();const p=prod(rentForm.pid);p.stock-=rentForm.qty;
       const rec={id:uid(),no:nextNo(),time:Date.now(),pid:p.id,cat:p.cat,...(catShop(p.cat)?{shop:catShop(p.cat)}:{}),name:(p.code?p.code+' ':'')+p.name,customer:rentForm.customer.trim(),phone:rentForm.phone.trim(),qty:rentForm.qty,fee:p.price,deposit:p.deposit,method:rentForm.method,status:'out',hours:rentForm.hours,due:Date.now()+rentForm.hours*3600e3};
-      S.rentals.push(rec);save();Sync.costume(p,rec.id);closeSheet();render();if(!Sync.nextRent(p.id))openReceipt(rentRcpt(rec),true);break}
+      S.rentals.push(rec);save();Sync.costume(p,rec.id);closeSheet();render();if(!Sync.nextRent(p.id))afterPaid(rentRcpt(rec));break}
     case 'close': closeSheet(); break;
     case 'print': window.print(); break;
     case 'saverc': shareReceipt(false); break;
+    case 'slipon': case 'slipoff': S.noSlip=d.act==='slipoff';save();render();break;
     case 'autosave': S.autoSave=S.autoSave===false;save();render();break;
     case 'cats': catSheet(); break;
     case 'shops': openShops(); break;
