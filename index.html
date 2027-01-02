@@ -470,7 +470,7 @@ function cartHTML(){
     <div class="num" style="min-width:56px;text-align:right">${baht(p.price*c.qty)}</div></div>`}).join('')
   + `<div style="height:10px"></div>${extraBtn}<div class="total"><span>รวม ${cartCount()} ชิ้น</span><b class="num">${baht(cartTotal())}</b></div>
      <button class="btn primary block" data-act="checkout">คิดเงิน</button>
-     ${Sync.active()&&!Sync.billWho()?'<button class="btn ghost block" style="margin-top:8px" data-act="hold">ยังไม่จ่าย เก็บเป็นบิล</button>':''}`;
+     ${Sync.active()&&!Sync.billWho()?'<button class="btn ghost block" style="margin-top:8px" data-act="hold">ยังไม่จ่าย เก็บเป็นบิล</button><button class="btn ghost sm block" style="margin-top:8px" data-act="holdmore">ใส่โต๊ะ/ชื่อ หรือเพิ่มในบิลเดิม</button>':''}`;
 }
 /* ล้างตะกร้า: กดครั้งเดียวล้างเลย แล้วปุ่มเดิมกลายเป็น "เอาคืน" จนกว่าจะใส่ของใหม่ */
 let clearedCart=null;
