@@ -219,7 +219,8 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .seg button[aria-pressed="true"]{border-color:var(--plum);background:var(--plum-soft);color:var(--plum)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .sortrow{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:10px;font-size:14px;color:var(--muted)}
-.sellbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+/* แถบล้างตะกร้า+เรียงลำดับ: ติดขอบบนของจอขณะเลื่อนเมนู */
+.sellbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;padding-block:8px;position:sticky;top:0;z-index:5;background:var(--bg)}
 .sellbar .sortrow{margin:0}
 .sellbar .btn{white-space:nowrap;font-size:14px}
 .sortrow select{font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px}
