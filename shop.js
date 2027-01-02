@@ -10,7 +10,7 @@
    ฐานข้อมูล: supabase/004-shop-sync.sql */
 window.Shop = (() => {
   const DAY = 864e5, KEEP_DAYS = 31, MIN_DAYS = 7;
-  const PF = ['cat', 'name', 'price', 'deposit', 'code', 'img', 'o'], CF = ['name', 'color', 'rent', 'o', 'shop', 'shopName'];
+  const PF = ['cat', 'name', 'price', 'deposit', 'code', 'img', 'o', 'fav'], CF = ['name', 'color', 'rent', 'o', 'shop', 'shopName'];
   let info = null, noSql = false, err = '', n = 0, plan = null, working = '', dirtyView = false, hist = {}, fullCopy = null;
 
   const rpc = (fn, body, timeout) => Sync.call('/rest/v1/rpc/' + fn, {method: 'POST', body, timeout});
@@ -26,7 +26,7 @@ window.Shop = (() => {
     const m = seenImg[p.id]; if (m && m.s === s) return m.h;
     const h = '#' + hash(s); seenImg[p.id] = {s, h}; return h;
   }
-  const prodView = p => ({cat: p.cat, name: p.name, price: Number(p.price) || 0, deposit: Number(p.deposit) || 0, code: p.code || '', img: imgKey(p), o: p.o});
+  const prodView = p => ({cat: p.cat, name: p.name, price: Number(p.price) || 0, deposit: Number(p.deposit) || 0, code: p.code || '', img: imgKey(p), o: p.o, fav: p.fav ? 1 : ''});
   const catView = c => ({name: c.name, color: c.color, rent: !!c.rent, o: c.o, shop: c.shop || '', shopName: c.shopName || ''});
   const stockOf = p => Number(p.stock) || 0;
   // คืนเฉพาะช่องที่เปลี่ยน (รูปใส่ '@' แล้วค่อยหยิบรูปจริงตอนส่ง คิวจะได้ไม่กินที่)
@@ -106,10 +106,16 @@ window.Shop = (() => {
   async function pull() {
     if (sheetOpen()) return;
     // เครื่องที่เพิ่งอัปเดตจากรุ่นก่อนมีร้านค้า: ดึงหมวดใหม่ครั้งเดียว เผื่อเครื่องอื่นจัดร้านไว้ก่อนแล้ว
-    if (S.sync.v !== 2) {
+    if (!(S.sync.v >= 2)) {
       const cats = await Sync.call('/rest/v1/shop_docs?kind=eq.cat&select=kind,id,data,deleted,t,seq');
       if (sheetOpen()) return;
       ingest(cats || []); S.sync.v = 2; save(); dirtyView = true;
+    }
+    // เครื่องที่เพิ่งอัปเดตจากรุ่นก่อนมีรายการโปรด: ดึงสินค้าที่เครื่องอื่นติดดาวไว้แล้วครั้งเดียว
+    if (S.sync.v !== 3) {
+      const favs = await Sync.call('/rest/v1/shop_docs?kind=eq.product&data->>fav=eq.1&select=kind,id,data,deleted,t,seq');
+      if (sheetOpen()) return;
+      ingest(favs || []); S.sync.v = 3; save(); dirtyView = true;
     }
     const got = await fetchRows(S.sync.cur);
     if (!got.rows.length || sheetOpen()) return;
@@ -224,7 +230,7 @@ window.Shop = (() => {
   }
 
   /* ---------- เริ่มซิงก์ / เชื่อมเครื่อง ---------- */
-  const fresh = (dev, no) => ({dev, no, v: 2, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
+  const fresh = (dev, no) => ({dev, no, v: 3, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
   function leave() { S.sales.forEach(s => delete s.q); S.rentals.forEach(r => delete r.q); delete S.sync; save() }
   const letter = no => no <= 26 ? String.fromCharCode(64 + no) : 'D' + no + '-';
   const myDev = () => Sync.device();
