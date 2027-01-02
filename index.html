@@ -669,10 +669,35 @@ function daySummary(old,shop=null){
   returned.forEach(r=>{const ref=r.deposit*r.qty-(r.deduct||0);depOut+=ref;if(r.deduct)addCat(rentCat(r),r.deduct);byMethod[r.refundMethod]-=ref});
   const revenue=Object.values(byCat).reduce((a,b)=>a+b,0);
   const tx=[...sales.map(s=>({t:s.time,label:s.items.map(i=>`${i.name}×${i.qty}`).join(', '),m:s.method,amt:s.total,k:'s:'+s.id,ed:s.ed})),
-    ...rented.map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
-    ...returned.map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
+    ...rented.map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,out:`เช่า ${r.name}×${r.qty} รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
+    ...returned.map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,out:`คืนมัดจำ ${r.name}×${r.qty}${r.deduct?` (หักค่าเสียหาย ${r.deduct})`:''}`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
   ].sort((a,b)=>b.t-a.t);
   return {sales,byCat,byMethod,depIn,depOut,revenue,tx,rented};
+}
+/* ส่งออกรายการของวันและร้านที่เปิดดูอยู่เป็นข้อความ ไว้ส่งให้ Claude สรุปต่อ ตัวเลขมาจาก daySummary ชุดเดียวกับบนจอ
+   ไม่ใส่ชื่อและเบอร์ลูกค้า (tx.out = ข้อความที่ตัดชื่อลูกค้าออกแล้ว) ตัวเลขไม่มีลูกน้ำเพื่อให้นำไปกรอกต่อได้เลย */
+function dayText(){
+  const old=Shop.history(sumDay?parseDay(sumDay):new Date())||null, shop=sumScope(), d=daySummary(old,shop), list=shopList();
+  if(!d.tx.length)return '';
+  const n=v=>String(Math.round(v*100)/100), one=v=>String(v).replace(/\s+/g,' ').trim(), cats=Object.entries(d.byCat).filter(([,v])=>v);
+  const L=['สรุปยอดขาย สวนบ๊วยคุณพ่ออุหลง',`วันที่: ${sumDay||dayKey(new Date())}`];
+  if(list.length)L.push(`ร้าน: ${shop===null?'ทุกร้าน':one(shop?shopName(shop):'ยังไม่จัดร้าน')}`);
+  L.push(`ส่งออกเมื่อ: ${dayKey(new Date())} ${tm(Date.now())}`,'หน่วยเงิน: บาท','',
+    `รายได้ (ไม่รวมมัดจำ): ${n(d.revenue)}`,`เงินสดเข้าจริง (รวมมัดจำ): ${n(d.byMethod.cash)}`,`พร้อมเพย์เข้าจริง (รวมมัดจำ): ${n(d.byMethod.pp)}`,
+    `รับมัดจำ: ${n(d.depIn)}`,`คืนมัดจำ: ${n(d.depOut)}`,`จำนวนบิลขาย: ${d.sales.length}`,`จำนวนรายการเช่า: ${d.rented.length}`);
+  if(cats.length)L.push('','รายได้แยกหมวด',...cats.map(([k,v])=>`- ${one(k===EXTRA_CAT?EXTRA_NAME:CATS[k]?.name||k)}: ${n(v)}`));
+  if(shop===null&&list.length)L.push('','รายได้แยกร้าน',...[...list,{id:'',name:'ยังไม่จัดร้าน'}].map(s=>({s,d:daySummary(old,s.id)})).filter(x=>x.d.tx.length).map(x=>`- ${one(x.s.name)}: ${n(x.d.revenue)} (เงินสด ${n(x.d.byMethod.cash)}, พร้อมเพย์ ${n(x.d.byMethod.pp)})`));
+  L.push('','รายการ (เวลา | รายการ | วิธีจ่าย | จำนวนเงิน)',...d.tx.slice().reverse().map(x=>`${tm(x.t)} | ${one(x.out||x.label)} | ${methodName(x.m)} | ${n(x.amt)}`));
+  return L.join('\n');
+}
+async function copyDay(){
+  const t=dayText();if(!t)return;
+  try{await navigator.clipboard.writeText(t);toast('คัดลอกแล้ว วางในแชท Claude ได้เลย')}catch(e){toast('คัดลอกไม่ได้ ลองกดปุ่มส่งออกแทน')}
+}
+async function shareDay(){
+  const t=dayText();if(!t)return;
+  if(!navigator.share)return copyDay();
+  try{await navigator.share({text:t})}catch(e){if(!e||e.name!=='AbortError')toast('เปิดหน้าแชร์ไม่ได้ ลองกดคัดลอกแทน')}
 }
 let sumShop=null;
 function renderSum(){
@@ -693,7 +718,7 @@ function renderSum(){
     <div class="kv"><span class="m">คืนมัดจำ</span><span class="num">−${baht(d.depOut)}</span></div>
     <div class="kv"><span class="m">มัดจำที่ยังถืออยู่</span><span class="num">${baht(held)}</span></div>
     <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>
-  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?` · <span style="color:var(--plum)">ดูใบเสร็จ${canEdit(...x.k.split(':'))?' / แก้ไข':''}</span>`:''}${x.ed?' · แก้ไขแล้ว':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`+goneBox(old)+clearBox(d,shop);
+  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?`<div class="row2" style="margin-bottom:6px"><button class="btn primary" data-act="shareday">ส่งออกรายการ</button><button class="btn ghost" data-act="copyday">คัดลอก</button></div><p class="note" style="margin:0 0 8px">ส่งหรือวางในแชท Claude ให้สรุปต่อได้ ไม่มีชื่อและเบอร์ลูกค้า</p>`:''}${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?` · <span style="color:var(--plum)">ดูใบเสร็จ${canEdit(...x.k.split(':'))?' / แก้ไข':''}</span>`:''}${x.ed?' · แก้ไขแล้ว':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`+goneBox(old)+clearBox(d,shop);
 }
 
 /* ---------- Settings ---------- */
@@ -1165,6 +1190,8 @@ document.addEventListener('click',e=>{
       S.sales.push({id:uid(),time:Math.max(Date.now(),d.tx[0].t),items:[],total:0,method:'cash',clear:true,shop});
       clearedAt=Date.now();const ok=save();render();toast(ok?'ล้างยอดวันนี้แล้ว':'พื้นที่เก็บในเครื่องเต็ม ยังไม่ได้บันทึก');break}
     case 'unclearday': {if(Date.now()-clearedAt<1500)break;/* แตะเกินครั้งที่ 3 ไปโดนปุ่มเอากลับที่ขึ้นมาแทน */const m=lastClear();if(m){S.sales.push({id:uid(),time:m.time,items:[],total:0,method:'cash',undo:m.id});save();toast('เอายอดกลับมาแล้ว')}render();break}
+    case 'shareday': shareDay();break;
+    case 'copyday': copyDay();break;
     case 'dtoday': sumDay=null;render();break;
     case 'exportjson': {if(Shop.needFull('exportjson','สำรองข้อมูล'))break;const name=`สำรอง-POS-สวนบ๊วย-${dayKey(new Date())}.json`;
       shareOrDownload(new File([JSON.stringify({app:'suanbuay-pos',v:1,exported:Date.now(),data:Shop.exportData()})],name,{type:'application/json'})).then(ok=>{Shop.doneFull();if(ok){S.lastBackup=Date.now();save();render()}});break}
