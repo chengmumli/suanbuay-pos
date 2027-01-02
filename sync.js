@@ -3,6 +3,8 @@
    - ออเดอร์ที่รับแล้ว และรายการที่พนักงานคีย์แล้วเก็บไว้ เป็นบิลรอคิดเงิน แยกตามโต๊ะ/ชื่อ เห็นเหมือนกันทุกเครื่อง (แท็บ "ออเดอร์" → รอคิดเงิน)
      ในฐานข้อมูล: status = accepted และ handled_at ว่าง = ยังไม่จ่าย, มี handled_at = จ่ายแล้วหรือยกเลิก
      บิลที่พนักงานคีย์เองมี device ขึ้นต้นด้วย "pos-"
+     บิลที่ไม่ได้ใส่โต๊ะ/ชื่อ ได้เลข 1 2 3 ของวันนั้น (อยู่ใน customer) มี device "pos-nปีเดือนวัน-รหัสบิล-รหัสออเดอร์"
+     แยกบิลด้วยรหัสบิล กันเลขชนกันแล้วบิลรวมกัน (ท้ายต้องไม่ซ้ำ เพราะฐานข้อมูลรับได้ 3 ออเดอร์ต่อ device ใน 5 นาที)
    - ส่งสถานะชุดเช่า (เช่าอยู่/ว่าง) ขึ้นไปให้หน้าเมนูโชว์ "ไม่ว่าง" และกันเช่าซ้อนข้ามเครื่อง
    ถ้าไม่ได้ตั้งค่า sync-config.js หรือปิดสวิตช์ในหน้าตั้งค่า แอปทำงานแบบเดิมทุกอย่าง (ข้อมูลยังอยู่ในเครื่อง)
    ใช้ตัวแปรจากสคริปต์หลักใน index.html: S, prod, isRent, cart, view, render, renderTabs, toast, beep, esc, baht, tm, openSheet ฯลฯ */
@@ -60,6 +62,15 @@ const Sync = (() => {
   /* ---------- วนเช็กทุก 5 วินาที ---------- */
   const snap = () => JSON.stringify([st.orders.map(o => o.id), st.todo.map(o => o.id), st.open]);
   const byStaff = o => /^pos-/.test(o.device || '');
+  /* เลขบิลอัตโนมัติ: นับต่อกันทุกเครื่อง เริ่ม 1 ใหม่ทุกวัน */
+  const autoKey = o => (/^pos-n\d{8}-[a-z0-9]+/.exec(o.device || '') || [''])[0];
+  const isAuto = o => !!autoKey(o);
+  const autoDay = () => { const d = new Date(); return 'pos-n' + (d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()) + '-' };
+  function sawNo(rows) {
+    const day = autoDay(); if (!st.num || st.num.day !== day) st.num = {day, n: 0};
+    rows.forEach(o => { if (String(o.device || '').startsWith(day)) st.num.n = Math.max(st.num.n, parseInt(o.customer, 10) || 0) });
+    return st.num.n + 1;
+  }
   // ร้านของแต่ละรายการ (ว่าง = ยังไม่จัดร้านหรือไม่รู้จัก)
   const itemShop = it => { const p = it.extra ? null : findLocal(it); return p && catShop(p.cat) || it.shop || '' };
   // เครื่องของร้าน: เห็นออเดอร์ที่มีของร้านตัวเอง และออเดอร์ที่ไม่รู้ว่าเป็นของร้านไหน (จะได้ไม่ตกหล่น)
@@ -75,6 +86,7 @@ const Sync = (() => {
   }
   // แยกออเดอร์ใหม่กับบิลรอคิดเงิน โดยนับรายการที่กดในเครื่องนี้แต่ยังส่งไม่ถึงระบบด้วย (กันการ์ดเด้งกลับมา)
   function setOrders(rows) {
+    sawNo(rows);
     const last = {}; st.outbox.forEach(j => { if (j.t === 'order') last[j.id] = j.status; if (j.t === 'split') last[j.id] = j.status === 'new' ? 'rejected' : j.status });
     const state = o => last[o.id] === 'undo' ? 'accepted' : last[o.id] || o.status;
     rows = rows.filter(o => !(o.status === 'new' && byStaff(o)) && forMe(o));   // บิลของพนักงานที่ยังส่งไม่ครบขั้น
@@ -228,7 +240,7 @@ const Sync = (() => {
   function device() { if (!st.dev) { st.dev = 'd' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); keep() } return st.dev }
 
   /* ---------- ออเดอร์ ---------- */
-  const who = o => (o.table_no ? 'โต๊ะ ' + o.table_no : '') + (o.customer ? (o.table_no ? ' · ' : '') + o.customer : '') || 'ไม่ระบุโต๊ะ';
+  const who = o => isAuto(o) ? 'บิล ' + o.customer : (o.table_no ? 'โต๊ะ ' + o.table_no : '') + (o.customer ? (o.table_no ? ' · ' : '') + o.customer : '') || 'ไม่ระบุโต๊ะ';
   const ago = t => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60e3)); return m < 1 ? 'เมื่อกี้' : m < 60 ? m + ' นาทีที่แล้ว' : tm(new Date(t).getTime()) };
   function findLocal(it) {
     return (it.code && S.products.find(p => p.code === it.code)) || (it.id && (prod(it.id) || S.products.find(p => p.code === it.id))) || S.products.find(p => p.name === it.name);
@@ -251,7 +263,7 @@ const Sync = (() => {
     const m = new Map();
     st.todo.forEach(o => {
       const k = [o.table_no, o.customer].map(x => String(x || '').trim().toLowerCase()).join('|');
-      const key = (k === '|' ? o.id : k) + '|' + new Date(o.created_at).toDateString();
+      const key = autoKey(o) || (k === '|' ? o.id : k) + '|' + new Date(o.created_at).toDateString();
       if (!m.has(key)) m.set(key, []); m.get(key).push(o);
     });
     return [...m.values()].map(orders => ({id: orders[0].id, who: who(orders[0]), at: orders[0].created_at, orders, lines: billLines(orders)}));
@@ -348,29 +360,37 @@ const Sync = (() => {
   function back() {
     if (!bill) return;
     const o = bill.orders[0], more = cart.map(c => ({...c, qty: c.qty - (bill.loaded[c.pid] || 0)})).filter(c => c.qty > 0);
-    if (more.length) saveHeld(more, o.table_no, o.customer, '');
+    if (more.length) saveHeld(more, o.table_no, o.customer, '', autoKey(o));
     toast(more.length ? 'เพิ่มรายการใหม่ลงบิลแล้ว' : 'เก็บบิลไว้แล้ว ยังไม่จ่าย');
     bill = null; cart = []; view = 'orders'; sub = 'todo'; render();
   }
-  function saveHeld(list, table, customer, note) {
+  function saveHeld(list, table, customer, note, auto) {
     const id = crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));   // iOS เก่ากว่า 15.4
     const items = list.map(c => { const p = cartItem(c); return c.extra ? {id: '', code: '', name: p.name, price: p.price, qty: c.qty, extra: true, shop: c.shop || curShop()} : {id: p.id, code: p.code || '', name: p.name, price: p.price, qty: c.qty, rent: false} });
-    const o = {id, created_at: new Date().toISOString(), table_no: table || '', customer: customer || '', note, items, device: 'pos-' + id.slice(0, 8), status: 'accepted', handled_at: null};
-    st.held.push(o); st.todo = byTime([...st.todo, o]); queue({t: 'hold', id});
+    const o = {id, created_at: new Date().toISOString(), table_no: table || '', customer: customer || '', note, items, device: (auto ? auto + '-' : 'pos-') + id.slice(0, 8), status: 'accepted', handled_at: null};
+    st.held.push(o); st.todo = byTime([...st.todo, o]); sawNo([o]); queue({t: 'hold', id});
+    return o;
   }
   function holdSheet() {
     const open = bills().filter(b => b.orders[0].table_no || b.orders[0].customer);
     openSheet(head('เก็บเป็นบิลรอคิดเงิน', `${cartCount()} ชิ้น · ${baht(cartTotal())}`) + `<div class="stack">
-      <label class="f">โต๊ะ<input id="htable" maxlength="20" autocomplete="off"></label>
-      <label class="f">ชื่อลูกค้า<input id="hname" maxlength="40" autocomplete="off"></label>
-      <label class="f">หมายเหตุ (ถ้ามี)<input id="hnote" maxlength="200" autocomplete="off"></label>
       <button class="btn primary block" data-act="holdsave">เก็บบิล ยังไม่จ่าย</button>
+      <span class="note">ไม่ต้องกรอกอะไรก็ได้ จะเป็น <b id="hno">บิล ${sawNo([])}</b> ให้เอง</span>
+      <label class="f">โต๊ะ (ถ้ามี)<input id="htable" maxlength="20" autocomplete="off"></label>
+      <label class="f">ชื่อลูกค้า (ถ้ามี)<input id="hname" maxlength="40" autocomplete="off"></label>
+      <label class="f">หมายเหตุ (ถ้ามี)<input id="hnote" maxlength="200" autocomplete="off"></label>
       ${open.length ? `<span class="note">หรือเพิ่มในบิลที่เปิดอยู่</span><div class="quick">${open.map(b => `<button data-holdto="${esc(b.id)}">${esc(b.who)}</button>`).join('')}</div>` : ''}</div>`);
+    // ถามเลขล่าสุดของวันนี้จากระบบ รวมบิลที่จ่ายไปแล้วจากเครื่องอื่น (ไม่มีเน็ตใช้เลขที่เครื่องนี้รู้)
+    call('/rest/v1/orders?device=like.' + autoDay() + '*&select=device,customer').then(rows => {
+      if (!Array.isArray(rows)) return;
+      const no = sawNo(rows), el = $('#hno'); keep(); if (el) el.textContent = 'บิล ' + no;
+    }).catch(() => {});
   }
-  function hold(table, customer, note) {
+  function hold(table, customer, note, auto) {
     if (!cart.length) return;
-    saveHeld(cart, table, customer, note); cart = []; closeSheet(); render();
-    toast(`เก็บบิล ${who({table_no: table, customer})} แล้ว ดูที่ ออเดอร์ → รอคิดเงิน`);
+    if (!table && !customer) { customer = String(sawNo([])); auto = autoDay() + uid() }
+    const o = saveHeld(cart, table, customer, note, auto); cart = []; closeSheet(); render();
+    toast(`${isAuto(o) ? 'เก็บเป็น' : 'เก็บบิล'} ${who(o)} แล้ว ดูที่ ออเดอร์ → รอคิดเงิน`);
   }
   function statusLine() {
     const on = net.ok === true, age = net.at ? Math.round((Date.now() - net.at) / 1000) : null;
@@ -444,7 +464,7 @@ const Sync = (() => {
     if (d.ordok) { accept(d.ordok); return true }
     if (d.billpay) { charge(d.billpay); return true }
     if (d.billcancel) { cancelBill(d.billcancel); return true }
-    if (d.holdto) { const b = bills().find(x => x.id === d.holdto), o = b && b.orders[0]; if (o) hold(o.table_no, o.customer, ($('#hnote')?.value || '').trim()); return true }
+    if (d.holdto) { const b = bills().find(x => x.id === d.holdto), o = b && b.orders[0]; if (o) hold(o.table_no, o.customer, ($('#hnote')?.value || '').trim(), autoKey(o)); return true }
     if (d.ordsub) { sub = d.ordsub; lastDone = null; render(); $('#main').scrollTop = 0; return true }
     if (d.ordrej) { reject(d.ordrej); return true }
     switch (d.act) {
@@ -465,7 +485,6 @@ const Sync = (() => {
       case 'hold': holdSheet(); return true;
       case 'holdsave': {
         const v = q => ($(q)?.value || '').trim(), t = v('#htable'), c = v('#hname');
-        if (!t && !c) { toast('ใส่โต๊ะหรือชื่อลูกค้า'); return true }
         hold(t, c, v('#hnote')); return true;
       }
       case 'synclogout': st.session = null; st.orders = []; st.todo = []; bill = null; lastDone = null; sub = ''; keep(); render(); toast('ออกจากระบบแล้ว'); return true;
