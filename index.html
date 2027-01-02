@@ -195,6 +195,10 @@ main{overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scr
 .step{display:flex;align-items:center;border:1px solid var(--line);border-radius:99px}
 .step button{border:0;background:none;width:30px;height:30px;font-size:17px;line-height:1}
 .step span{min-width:22px;text-align:center}
+.edrow{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.edctl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.edctl label{display:flex;align-items:center;gap:8px}.edctl input{width:96px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;font-size:16px;color:var(--ink)}
+.edctl .step button{width:42px;height:42px;font-size:20px}
 .total{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0 10px}
 .total b{font-family:var(--f-disp);font-weight:500;font-size:26px}
 .btn{border:0;border-radius:10px;padding:12px 16px;font-weight:600;background:var(--sunk)}
@@ -505,7 +509,7 @@ function renderSell(){
 /* ---------- Rentals ---------- */
 function renderRent(){
   const out=S.rentals.filter(r=>r.status==='out'&&seeRent(r)).sort((a,b)=>dueOf(a)-dueOf(b));
-  const back=S.rentals.filter(r=>r.status==='returned'&&isToday(r.returnTime)&&seeRent(r)).sort((a,b)=>b.returnTime-a.returnTime);
+  const gone=goneRents(S.sales), back=S.rentals.filter(r=>!gone.has(r.id)&&r.status==='returned'&&isToday(r.returnTime)&&seeRent(r)).sort((a,b)=>b.returnTime-a.returnTime);
   const held=out.reduce((a,r)=>a+r.deposit*r.qty,0);
   return `<div class="panel"><div class="kv"><span>ชุดที่ยังไม่คืน</span><b class="num">${out.reduce((a,r)=>a+r.qty,0)} ชุด</b></div>
     <div class="kv"><span>มัดจำที่ถืออยู่</span><b class="num">${baht(held)}</b></div></div>
@@ -562,6 +566,87 @@ function clearMarks(sales){const off=new Set(sales.map(s=>s.undo).filter(Boolean
 const isCleared=(marks,t,shop)=>marks.some(m=>t<=m.time&&dayKey(new Date(t))===dayKey(new Date(m.time))&&(m.shop==null||m.shop===shop));
 function sumScope(){const list=shopList(),shop=curShop()||sumShop;return !list.length||(shop&&!list.some(s=>s.id===shop))?null:shop}
 const lastClear=()=>{const shop=sumScope();return clearMarks(S.sales).filter(m=>isToday(m.time)&&(m.shop??null)===shop).sort((a,b)=>b.time-a.time)[0]};
+/* แก้ไข/ลบรายการในสรุปยอด
+   บิลขาย: แก้ที่บิลเดิม (ed = เวลาที่แก้) ลบ = ย้ายรายการจาก items ไป gone บิลยังอยู่เลขใบเสร็จจึงไม่ซ้ำ แล้วลบ q เพื่อส่งบิลขึ้นระบบอีกครั้ง
+   การเช่า: ระบบไม่รับการแก้รายการที่คืนแล้ว จึงจดไว้ใน S.sales ({voidRent: รหัสการเช่า, items:[]}) เอากลับ = {undo: รหัสที่จด} */
+const voidMarks=sales=>{const off=new Set(sales.map(s=>s.undo).filter(Boolean));return sales.filter(s=>s.voidRent&&!off.has(s.id))};
+const goneRents=sales=>new Set(voidMarks(sales).map(s=>s.voidRent));
+const canEdit=(k,id)=>{const x=(k==='s'?S.sales:S.rentals).find(v=>v.id===id);return !!x&&(!S.sync||x.time>=(S.sync.cut||0))};
+// เครื่องของร้านหนึ่งแก้ได้เฉพาะรายการของร้านที่ดูอยู่ ของร้านอื่นในบิลเดียวกันไม่ถูกแตะ
+function inScope(s){const shop=sumScope(),marks=clearMarks(S.sales);return i=>(shop===null||soldShop(i)===shop)&&!isCleared(marks,s.time,soldShop(i))}
+const sumOf=items=>items.reduce((a,i)=>a+i.price*i.qty,0);
+function moveStock(items,sign){const ps=[];items.forEach(i=>{const p=prod(i.pid);if(p){p.stock+=sign*i.qty;ps.push(p)}});return ps}
+function saleChanged(s,ps){s.total=sumOf(s.items);s.received=s.total;s.ed=Date.now();delete s.q;const ok=save();Sync.goods(ps);closeSheet();render();return ok}
+const FULL_MSG='พื้นที่เก็บในเครื่องเต็ม ยังไม่ได้บันทึก';
+let edSale=null;
+function openEdit(k,id){
+  if(!canEdit(k,id))return;
+  if(k==='s'){const s=S.sales.find(x=>x.id===id),mine=inScope(s);edSale={k,id,method:s.method,rows:s.items.map((i,ix)=>({ix,name:i.name,qty:i.qty,price:String(i.price),ok:mine(i)})).filter(x=>x.ok),part:!s.items.every(mine)}}
+  else edSale={k,id};
+  edSale.arm=false;editTxSheet();
+}
+const edTotal=()=>edSale.rows.reduce((a,x)=>a+(Number(x.price)||0)*x.qty,0);
+function editTxSheet(){
+  const E=edSale,y=$('.sheet')?.scrollTop||0;
+  const del=`<button class="btn softred block" data-act="txdel">${E.arm?'แตะอีกครั้งเพื่อลบ':'ลบรายการนี้'}</button>`;
+  if(E.k==='r'){
+    const r=S.rentals.find(x=>x.id===E.id);
+    openSheet(head('ลบรายการเช่า',`เลขที่ ${esc(r.no||r.id)} · ${tm(r.time)}`)+`<div class="stack">
+      <div class="kv"><span>${esc(r.name)} × ${r.qty} (${esc(r.customer||'-')})</span><b class="num">${baht((r.fee+r.deposit)*r.qty)}</b></div>
+      <p class="note" style="margin:0">ลบแล้ว ค่าเช่าและมัดจำของรายการนี้จะหายจากยอด${r.status==='out'?' และชุดจะกลับมาว่างให้เช่าได้ทันที':''} รายการเช่าแก้ตัวเลขไม่ได้ ถ้าใส่ผิดให้ลบแล้วเช่าใหม่</p>
+      ${r.status==='out'?'<div class="warnbox">ชุดนี้ยังไม่ได้คืน ลบเฉพาะเมื่อกดผิดหรือลูกค้ายกเลิก ลบแล้วเอากลับไม่ได้</div>':''}
+      ${del}<button class="btn ghost block" data-act="close">ไม่ลบ</button></div>`);return;
+  }
+  const s=S.sales.find(x=>x.id===E.id);
+  openSheet(head('แก้ไขรายการขาย',`เลขที่ ${esc(s.no||s.id)} · ${tm(s.time)}`)+`<div class="stack">
+    ${E.rows.map((x,n)=>`<div class="edrow"><div>${esc(x.name)}</div><div class="edctl"><label class="note">ราคา <input data-edprice="${n}" inputmode="decimal" value="${esc(x.price)}" autocomplete="off" aria-label="ราคา ${esc(x.name)}"></label>
+      <div class="step"><button data-edqty="${n}:-1" aria-label="ลดจำนวน">−</button><span class="num">${x.qty}</span><button data-edqty="${n}:1" aria-label="เพิ่มจำนวน">+</button></div></div></div>`).join('')}
+    ${E.part?'<p class="note" style="margin:0">บิลนี้มีรายการอื่นนอกเหนือจากที่แสดง รายการเหล่านั้นจะไม่เปลี่ยน</p>':`<div class="seg"><button data-edm="cash" aria-pressed="${E.method==='cash'}">เงินสด</button><button data-edm="pp" aria-pressed="${E.method==='pp'}">พร้อมเพย์</button></div>`}
+    <div class="total"><span>รวม</span><b class="num" id="edtotal">${baht(edTotal())}</b></div>
+    <button class="btn primary block" data-act="txsave">บันทึกการแก้ไข</button>
+    ${del}<p class="note" style="margin:0">สต็อกจะปรับตามให้เอง ตั้งจำนวนเป็น 0 เพื่อเอารายการนั้นออก</p></div>`);
+  $('.sheet').scrollTop=y;
+}
+function saveTx(){
+  const E=edSale,s=S.sales.find(x=>x.id===E.id);if(!s){closeSheet();return}
+  if(E.rows.some(x=>x.qty&&(String(x.price).trim()===''||!(Number(x.price)>=0)))){toast('ใส่ราคาเป็นตัวเลข');return}
+  if(!E.rows.some(x=>x.qty)){toast('ถ้าไม่เหลือรายการเลย ให้กด "ลบรายการนี้"');return}
+  const ps=[];
+  E.rows.forEach(x=>{const i=s.items[x.ix];ps.push(...moveStock([{pid:i.pid,qty:x.qty-i.qty}],-1));i.qty=x.qty;i.price=Number(x.price)});
+  s.items=s.items.filter(i=>i.qty>0);s.method=E.method;
+  toast(saleChanged(s,ps)?'แก้ไขรายการแล้ว':FULL_MSG);
+}
+function deleteTx(){
+  const E=edSale;
+  if(!E.arm){E.arm=true;editTxSheet();setTimeout(()=>{if(edSale===E&&E.arm&&$('[data-act="txdel"]')){E.arm=false;editTxSheet()}},4000);return}
+  if(E.k==='s'){
+    const s=S.sales.find(x=>x.id===E.id);if(!s){closeSheet();return}
+    const ix=new Set(E.rows.map(x=>x.ix)),out=s.items.filter((i,n)=>ix.has(n));
+    s.items=s.items.filter((i,n)=>!ix.has(n));s.gone=[...(s.gone||[]),...out];
+    toast(saleChanged(s,moveStock(out,1))?'ลบรายการแล้ว':FULL_MSG);return;
+  }
+  const r=S.rentals.find(x=>x.id===E.id);if(!r){closeSheet();return}
+  const p=prod(r.pid),wasOut=r.status==='out';
+  if(wasOut){r.status='returned';r.returnTime=Date.now();r.deduct=0;r.refundMethod=r.method;if(p)p.stock+=r.qty}
+  // จดทั้งวันเช่าและวันคืน เพราะยอดย้อนหลังเกิน 1 เดือนโหลดทีละวัน
+  const days=new Map([r.time,r.returnTime].map(t=>[dayKey(new Date(t)),t]));
+  days.forEach(t=>S.sales.push({id:uid(),time:t,items:[],total:0,method:'cash',voidRent:r.id,...(wasOut?{final:true}:{})}));
+  const ok=save();if(wasOut&&p)Sync.costume(p,r.id);closeSheet();render();toast(ok?'ลบรายการเช่าแล้ว':FULL_MSG);
+}
+function restoreTx(k,id){
+  if(k==='r'){voidMarks(S.sales).filter(m=>m.voidRent===id).forEach(m=>S.sales.push({id:uid(),time:m.time,items:[],total:0,method:'cash',undo:m.id}));const ok=save();render();toast(ok?'เอารายการกลับมาแล้ว':FULL_MSG);return}
+  const s=S.sales.find(x=>x.id===id);if(!s)return;const mine=inScope(s),back=(s.gone||[]).filter(mine);if(!back.length)return;
+  s.items=[...s.items,...back];s.gone=s.gone.filter(i=>!mine(i));
+  toast(saleChanged(s,moveStock(back,-1))?'เอารายการกลับมาแล้ว':FULL_MSG);
+}
+// รายการที่ลบของวันที่ดูอยู่
+function goneBox(old){
+  const src=old||S,rows=[];
+  src.sales.filter(s=>s.gone&&s.gone.length&&onDay(s.time)).forEach(s=>{const g=s.gone.filter(inScope(s));if(g.length)rows.push({t:s.time,label:g.map(i=>`${i.name}×${i.qty}`).join(', '),amt:sumOf(g),k:'s:'+s.id,back:canEdit('s',s.id)})});
+  const marks=voidMarks(src.sales),shop=sumScope();
+  src.rentals.filter(r=>onDay(r.time)&&(shop===null||rentShop(r)===shop)).forEach(r=>{const m=marks.find(x=>x.voidRent===r.id);if(m)rows.push({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'})`,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id,back:!m.final&&canEdit('r',r.id)})});
+  return rows.length?`<div class="panel"><h2>รายการที่ลบ (ไม่นับในยอด)</h2>${rows.sort((a,b)=>b.t-a.t).map(x=>`<div class="tx"><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div style="text-decoration:line-through;color:var(--muted)">${esc(x.label)}</div>${x.back?`<button class="linkbtn" style="padding:6px 0" data-txback="${x.k}">เอากลับ</button>`:''}</div><span class="num" style="color:var(--muted)">${baht(x.amt)}</span></div>`).join('')}</div>`:'';
+}
 const CLEAR_TAPS=3; let clearTap={n:0,shop:null,timer:0}, clearedAt=0;
 function clearBox(d,shop){
   if(dayKey(new Date())!==(sumDay||dayKey(new Date())))return '';
@@ -572,8 +657,8 @@ function clearBox(d,shop){
 }
 // shop: null = ทุกร้าน, รหัสร้าน = เฉพาะร้านนั้น, '' = รายการที่ยังไม่จัดร้าน (บิลที่มีของหลายร้านจะแบ่งตามรายการ)
 function daySummary(old,shop=null){
-  const src0=old||S, mine=x=>shop===null||x===shop, marks=clearMarks(src0.sales);
-  const src={rentals:src0.rentals.filter(r=>mine(rentShop(r)))};
+  const src0=old||S, mine=x=>shop===null||x===shop, marks=clearMarks(src0.sales), gone=goneRents(src0.sales);
+  const src={rentals:src0.rentals.filter(r=>mine(rentShop(r))&&!gone.has(r.id))};
   const sales=src0.sales.filter(s=>onDay(s.time)).map(s=>{if(shop===null&&!marks.length)return s;const items=s.items.filter(i=>mine(soldShop(i))&&!isCleared(marks,s.time,soldShop(i)));return {...s,items,total:items.reduce((a,i)=>a+i.price*i.qty,0)}}).filter(s=>s.items.length);
   const byCat=Object.fromEntries(Object.keys(CATS).filter(k=>mine(catShop(k))).map(k=>[k,0])), byMethod={cash:0,pp:0};
   const addCat=(k,n)=>byCat[k]=(byCat[k]||0)+n;
@@ -583,7 +668,7 @@ function daySummary(old,shop=null){
   rented.forEach(r=>{addCat(rentCat(r),r.fee*r.qty);depIn+=r.deposit*r.qty;byMethod[r.method]+=(r.fee+r.deposit)*r.qty});
   returned.forEach(r=>{const ref=r.deposit*r.qty-(r.deduct||0);depOut+=ref;if(r.deduct)addCat(rentCat(r),r.deduct);byMethod[r.refundMethod]-=ref});
   const revenue=Object.values(byCat).reduce((a,b)=>a+b,0);
-  const tx=[...sales.map(s=>({t:s.time,label:s.items.map(i=>`${i.name}×${i.qty}`).join(', '),m:s.method,amt:s.total,k:'s:'+s.id})),
+  const tx=[...sales.map(s=>({t:s.time,label:s.items.map(i=>`${i.name}×${i.qty}`).join(', '),m:s.method,amt:s.total,k:'s:'+s.id,ed:s.ed})),
     ...rented.map(r=>({t:r.time,label:`เช่า ${r.name}×${r.qty} (${r.customer||'-'}) รวมมัดจำ`,m:r.method,amt:(r.fee+r.deposit)*r.qty,k:'r:'+r.id})),
     ...returned.map(r=>({t:r.returnTime,label:`คืนมัดจำ ${r.name} (${r.customer||'-'})`,m:r.refundMethod,amt:-(r.deposit*r.qty-(r.deduct||0))}))
   ].sort((a,b)=>b.t-a.t);
@@ -608,7 +693,7 @@ function renderSum(){
     <div class="kv"><span class="m">คืนมัดจำ</span><span class="num">−${baht(d.depOut)}</span></div>
     <div class="kv"><span class="m">มัดจำที่ยังถืออยู่</span><span class="num">${baht(held)}</span></div>
     <p class="note">ยอดเงินสดและพร้อมเพย์รวมมัดจำที่รับและคืนแล้ว ใช้เทียบกับเงินในลิ้นชักและแอปธนาคารตอนปิดร้าน</p></div></div>
-  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?' · <span style="color:var(--plum)">ดูใบเสร็จ</span>':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`+clearBox(d,shop);
+  ${split}<div class="panel"><h2>รายการ${dayWord()}</h2>${d.tx.length?d.tx.map(x=>`<${x.k?'button':'div'} class="tx" ${x.k?`data-rcpt="${x.k}"`:''}><span class="t num">${tm(x.t)}</span><div style="min-width:0"><div>${esc(x.label)}</div><div class="d">${methodName(x.m)}${x.k?` · <span style="color:var(--plum)">ดูใบเสร็จ${canEdit(...x.k.split(':'))?' / แก้ไข':''}</span>`:''}${x.ed?' · แก้ไขแล้ว':''}</div></div><span class="num" ${x.amt<0?'style="color:var(--warn)"':''}>${x.amt<0?'−'+baht(-x.amt):baht(x.amt)}</span></${x.k?'button':'div'}>`).join(''):`<div class="empty">ยังไม่มีรายการ</div>`}</div>`+goneBox(old)+clearBox(d,shop);
 }
 
 /* ---------- Settings ---------- */
@@ -894,11 +979,11 @@ function backupStrip(){return `<div class="bkstrip"><div class="msg"><b>ยั�
 function storageUsed(){try{const n=(localStorage.getItem(KEY)||'').length*2;return (n/1048576).toFixed(1)+' จาก ~5 MB'}catch(e){return '-'}}
 const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function salesCsv(){
-  const src=Shop.exportData(), marks=clearMarks(src.sales);
+  const src=Shop.exportData(), marks=clearMarks(src.sales), gone=goneRents(src.sales);
   const rows=[['วันที่','เวลา','เลขที่','ประเภท','รายการ','หมวด','จำนวน','ราคาต่อหน่วย','จำนวนเงิน','วิธีจ่าย','ลูกค้า','เบอร์','ร้าน']];
   const d=t=>new Date(t), ds=t=>dayKey(d(t)), ts=t=>tm(t);
   src.sales.slice().sort((a,b)=>a.time-b.time).forEach(s=>s.items.filter(i=>!isCleared(marks,s.time,soldShop(i))).forEach(i=>rows.push([ds(s.time),ts(s.time),s.no||s.id,'ขาย',i.name,catName(i.cat),i.qty,i.price,i.price*i.qty,methodName(s.method),'','',shopName(soldShop(i))])));
-  src.rentals.slice().sort((a,b)=>a.time-b.time).forEach(r=>{
+  src.rentals.filter(r=>!gone.has(r.id)).sort((a,b)=>a.time-b.time).forEach(r=>{
     if(!isCleared(marks,r.time,rentShop(r))){rows.push([ds(r.time),ts(r.time),r.no||r.id,'ค่าเช่า',r.name,(CATS[prod(r.pid)?.cat]||CATS.rent)?.name||'เช่าชุด',r.qty,r.fee,r.fee*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);
     rows.push([ds(r.time),ts(r.time),r.no||r.id,'รับมัดจำ',r.name,'มัดจำ',r.qty,r.deposit,r.deposit*r.qty,methodName(r.method),r.customer,r.phone,shopName(rentShop(r))]);}
     if(r.status==='returned'&&!isCleared(marks,r.returnTime,rentShop(r))){const ref=r.deposit*r.qty-(r.deduct||0);
@@ -930,9 +1015,10 @@ function afterPaid(r){
   if(!S.noSlip)return openReceipt(r,true);
   toast(`รับเงินแล้ว ${baht(r.total)}${r.change>0?` · เงินทอน ${baht(r.change)}`:''}`);
 }
-function openReceipt(r,auto){
+function openReceipt(r,auto,ref){
   openSheet(head('ใบเสร็จ','เลขที่ '+esc(r.no))+`<div class="stack"><div class="rcpt" id="rcpt"><div class="note">กำลังสร้างใบเสร็จ…</div></div>
     <p class="note" style="margin:0">แตะ "บันทึกลงรูปภาพ" แล้วเลือก "บันทึกรูปภาพ" หรือแชร์ส่งลูกค้าทาง LINE ดูย้อนหลังได้ที่หน้าสรุปวันนี้</p>
+    ${ref&&canEdit(...ref.split(':'))?`<button class="btn ghost block" data-txedit="${ref}">${ref[0]==='s'?'แก้ไขหรือลบรายการนี้':'ลบรายการนี้'}</button>`:''}
     <button class="btn ghost block" data-act="print">พิมพ์ใบเสร็จ</button>
     <button class="btn primary block" data-act="saverc" id="savercbtn" disabled>บันทึกลงรูปภาพ</button>
     <button class="btn ghost block" data-act="close">เสร็จ</button></div>`);
@@ -975,7 +1061,11 @@ document.addEventListener('click',e=>{
   if(d.rh){keepRentInputs();rentForm.hours=Number(d.rh);rentSheet();return}
   if(d.rq){keepRentInputs();const p=prod(rentForm.pid);rentForm.qty=Math.min(p.stock,Math.max(1,rentForm.qty+Number(d.rq)));rentSheet();return}
   if(d.retm){retForm.method=d.retm;retForm.deduct=$('#rded')?.value||'';returnSheet();return}
-  if(d.rcpt){const [k,id]=d.rcpt.split(':');if(k==='s')openReceipt(saleRcpt(Shop.find('s',id)));else openReceipt(rentRcpt(Shop.find('r',id)));return}
+  if(d.rcpt){const [k,id]=d.rcpt.split(':');if(k==='s')openReceipt(saleRcpt(Shop.find('s',id)),false,d.rcpt);else openReceipt(rentRcpt(Shop.find('r',id)),false,d.rcpt);return}
+  if(d.txedit){openEdit(...d.txedit.split(':'));return}
+  if(d.txback){restoreTx(...d.txback.split(':'));return}
+  if(d.edqty){const [n,by]=d.edqty.split(':').map(Number),x=edSale.rows[n];x.qty=Math.max(0,x.qty+by);edSale.arm=false;editTxSheet();return}
+  if(d.edm){edSale.method=d.edm;edSale.arm=false;editTxSheet();return}
   if(d.nfont){S.nameFont=d.nfont;save();render();toast('เปลี่ยนฟอนต์ชื่อร้านแล้ว');return}
   if(d.pin){
     if(d.pin==='⌫')pinBuf=pinBuf.slice(0,-1);else if(pinBuf.length<4)pinBuf+=d.pin;
@@ -1064,6 +1154,8 @@ document.addEventListener('click',e=>{
     case 'forgotpin': openSheet(head('ลืม PIN','ใส่เบอร์พร้อมเพย์ที่ตั้งไว้ในแอป เพื่อล้าง PIN แล้วตั้งใหม่')+`<div class="stack"><label class="f">เบอร์พร้อมเพย์<input id="fpp" inputmode="numeric" autocomplete="off"></label><button class="btn primary block" data-act="resetpin">ล้าง PIN</button></div>`);break;
     case 'resetpin': {const v=$('#fpp').value.replace(/\D/g,'');if(v&&v===String(S.ppid).replace(/\D/g,'')){S.pinHash='';save();closeSheet();render();toast('ล้าง PIN แล้ว ตั้งใหม่ได้ในหน้าตั้งค่า')}else toast('เบอร์ไม่ตรงกับที่ตั้งไว้');break}
     case 'bksnooze': S.backupSnooze=dayKey(new Date());save();render();break;
+    case 'txsave': saveTx(); break;
+    case 'txdel': deleteTx(); break;
     case 'clearday': {
       const shop=sumScope(), reset=()=>{clearTimeout(clearTap.timer);clearTap={n:0,shop:null,timer:0}};
       const n=clearTap.shop===shop?clearTap.n+1:1;reset();
@@ -1093,6 +1185,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='q'){q=e.target.value;applySearch();return}
   if(e.target.id==='recv'){pay.received=e.target.value;const t=cartTotal(),r=Number(pay.received)||0;$('#change').textContent=r>=t?baht(r-t):'–';
     const btn=document.querySelector('[data-act="paid"]');if(btn)btn.disabled=!!(r&&r<t)}
+  if(e.target.dataset.edprice!=null&&edSale?.rows){edSale.rows[e.target.dataset.edprice].price=e.target.value;$('#edtotal').textContent=baht(edTotal())}
   if(e.target.id==='rded'){const r=S.rentals.find(x=>x.id===retForm.id);const dep=r.deposit*r.qty;$('#refund').textContent=baht(dep-Math.min(dep,Number(e.target.value)||0))}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();if(e.key==='Enter'&&!e.isComposing){if(e.target.id==='xname'){e.preventDefault();$('#xprice').focus()}else if(e.target.id==='xprice'){e.preventDefault();saveExtra()}}});

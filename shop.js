@@ -112,10 +112,16 @@ window.Shop = (() => {
       ingest(cats || []); S.sync.v = 2; save(); dirtyView = true;
     }
     // เครื่องที่เพิ่งอัปเดตจากรุ่นก่อนมีรายการโปรด: ดึงสินค้าที่เครื่องอื่นติดดาวไว้แล้วครั้งเดียว
-    if (S.sync.v !== 3) {
+    if (!(S.sync.v >= 3)) {
       const favs = await Sync.call('/rest/v1/shop_docs?kind=eq.product&data->>fav=eq.1&select=kind,id,data,deleted,t,seq');
       if (sheetOpen()) return;
       ingest(favs || []); S.sync.v = 3; save(); dirtyView = true;
+    }
+    // เครื่องที่เพิ่งอัปเดตจากรุ่นก่อนมีแก้ไขบิล: ดึงบิลที่เครื่องอื่นแก้ไว้แล้วครั้งเดียว
+    if (!(S.sync.v >= 4)) {
+      const eds = await Sync.call('/rest/v1/shop_docs?kind=eq.sale&data->>ed=not.is.null&select=kind,id,data,deleted,t,seq');
+      if (sheetOpen()) return;
+      ingest(eds || []); S.sync.v = 4; save(); dirtyView = true;
     }
     const got = await fetchRows(S.sync.cur);
     if (!got.rows.length || sheetOpen()) return;
@@ -149,7 +155,12 @@ window.Shop = (() => {
       const p = S.products.find(x => x.id === r.id); if (!p) return;
       p.stock = y.k[r.id] = Number(r.data.n || 0) + y.out.reduce((a, o) => a + (o.s && o.s[r.id] || 0), 0);
     });
-    of('sale').forEach(r => { if (r.t >= y.cut && !S.sales.some(s => s.id === r.id)) S.sales.push({...r.data, id: r.id, q: 1}) });
+    of('sale').forEach(r => { 
+      const x = S.sales.find(s => s.id === r.id);
+      // บิลถูกแก้หรือลบรายการจากเครื่องอื่น: ใช้ของใหม่ ยกเว้นเครื่องนี้มีการแก้ที่ยังไม่ได้ส่ง
+      if (x) { if (x.q && r.data.ed && !waiting('sale', r.id).length) Object.assign(x, r.data) }
+      else if (r.t >= y.cut) S.sales.push({...r.data, id: r.id, q: 1});
+    });
     of('rental').forEach(r => {
       let x = S.rentals.find(v => v.id === r.id);
       if (!x) { if (r.data.status === 'returned' && r.data.returnTime < y.cut) return; S.rentals.push(x = {id: r.id}) }
@@ -230,7 +241,7 @@ window.Shop = (() => {
   }
 
   /* ---------- เริ่มซิงก์ / เชื่อมเครื่อง ---------- */
-  const fresh = (dev, no) => ({dev, no, v: 3, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
+  const fresh = (dev, no) => ({dev, no, v: 4, cur: 0, p: {}, k: {}, c: {}, out: [], cut: 0});
   function leave() { S.sales.forEach(s => delete s.q); S.rentals.forEach(r => delete r.q); delete S.sync; save() }
   const letter = no => no <= 26 ? String.fromCharCode(64 + no) : 'D' + no + '-';
   const myDev = () => Sync.device();
